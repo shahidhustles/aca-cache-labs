@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cache Write Policy Lab · Write-through, write-back, allocate, write-around</title>
+<meta name="description" content="An interactive cache write-policy simulator. Choose a write-hit policy and a write-miss policy, then follow bytes between the CPU, cache, and main memory.">
+<meta name="theme-color" content="#090d10">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23090d10'/%3E%3Cpath d='M8 11h15M8 16h10M8 21h15' stroke='%23c8f76d' stroke-width='1.6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="../index.html" aria-label="Back to all cache labs" title="Back to all cache labs">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="3" y="3" width="26" height="26" rx="5" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M8 11h15M8 16h10M8 21h15" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M20 8l4 3-4 3M20 18l4 3-4 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+      </svg>
+      <span class="brand-text"><strong>Write Policy Lab</strong><small>ACA course project</small></span>
+    </a>
+
+    <div class="top-actions">
+      <div class="play-controls">
+        <button type="button" class="btn btn-ghost" id="resetBtn">Reset</button>
+        <button type="button" class="btn btn-ghost" id="stepBtn">Step</button>
+        <button type="button" class="btn btn-primary" id="playBtn" aria-pressed="false">
+          <svg class="icon" id="playIcon" viewBox="0 0 16 16" aria-hidden="true"><path id="playIconPath" d="M5 3.5 12 8l-7 4.5z" fill="currentColor"/></svg>
+          <span id="playLabel">Play</span>
+        </button>
+        <button type="button" class="btn btn-ghost" id="ffBtn" aria-pressed="false">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4 7 8l-4.5 4zM8 4l5 4-5 4z" fill="currentColor"/></svg>
+          <span>Fast forward</span>
+        </button>
+      </div>
+
+      <label class="speed" for="speed">Speed
+        <select id="speed">
+          <option value="0.25">0.25×</option>
+          <option value="0.5" selected>0.5×</option>
+          <option value="1">1×</option>
+          <option value="1.6">1.6×</option>
+          <option value="2.4">2.4×</option>
+        </select>
+      </label>
+
+      <button type="button" class="btn btn-ghost" id="editTraceBtn">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 11.5V13h1.5L13 4.5 11.5 3z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+        Edit trace
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro" aria-labelledby="pageTitle">
+      <div class="intro-copy">
+        <h1 id="pageTitle">How far does a write travel?</h1>
+        <p class="lede">Choose what happens on a write hit and on a write miss. Then follow the byte into the cache, out to DRAM, or around the cache entirely, then watch dirty lines flush when they are evicted.</p>
+        <p class="thesis"><span class="thesis-mark">2 × 2</span> Write-through / write-back are <b>hit</b> policies. Write allocate / no-write allocate are <b>miss</b> policies. All four pairings are valid and implemented here.</p>
+      </div>
+      <aside class="runstate" aria-live="polite">
+        <div class="runstate-top"><span id="phaseTag">Ready</span><span id="reqCounter">Access 0 of 8</span></div>
+        <strong id="phaseTitle">Press Play or Step</strong>
+        <p id="phaseDetail">The default trace starts with a write miss to an empty cache.</p>
+        <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+      </aside>
+    </section>
+
+    <section class="policy-controls" aria-label="Write policy controls">
+      <div class="policy-block">
+        <div class="policy-head"><span class="policy-label">Write-hit policy</span></div>
+        <div class="segmented segmented--policy" id="hitPolicySwitch" role="group" aria-label="Write-hit policy">
+          <button type="button" data-hit="write-through" aria-pressed="false">Write-through</button>
+          <button type="button" data-hit="write-back" class="is-active" aria-pressed="true">Write-back</button>
+        </div>
+        <p class="policy-note" id="hitPolicyNote">Cache write only; set D=1 and defer DRAM until eviction.</p>
+      </div>
+
+      <div class="policy-block">
+        <div class="policy-head"><span class="policy-label">Write-miss policy</span></div>
+        <div class="segmented segmented--policy" id="missPolicySwitch" role="group" aria-label="Write-miss policy">
+          <button type="button" data-miss="write-allocate" class="is-active" aria-pressed="true">Write allocate</button>
+          <button type="button" data-miss="no-write-allocate" aria-pressed="false" title="Also called write around">No-write allocate</button>
+        </div>
+        <p class="policy-note" id="missPolicyNote">Fetch the block on a write miss, then write into the line.</p>
+      </div>
+
+      <div class="active-pairing" id="activePairing">
+        <div class="ap-head"><span>Active pairing</span><span class="ap-mix">2 hit × 2 miss</span></div>
+        <strong id="activePairingName"><span id="activeHit">Write-back</span><i>+</i><span id="activeMiss">Write allocate</span></strong>
+        <p id="activeDetail">Writes stay in cache and set dirty. A write miss fetches the block first; a dirty eviction writes the whole block back.</p>
+      </div>
+    </section>
+
+    <p class="pairing-caption"><span class="caption-lede">Read this as two independent choices.</span> Write-through and write-back answer “what happens on a hit?” Write allocate and no-write allocate answer “what happens on a miss?” Selecting one from each column produces the four pairings.</p>
+
+    <section class="stage" id="stage" aria-label="CPU, cache, and main memory">
+      <svg class="wires" id="wires" aria-hidden="true">
+        <defs>
+          <marker id="arrowAccent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#c8f76d"/></marker>
+          <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#69d7ff"/></marker>
+          <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#ffc46b"/></marker>
+          <marker id="arrowRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#ff8585"/></marker>
+        </defs>
+        <path id="wireCpuCache" class="wire"/>
+        <path id="wireCacheCpu" class="wire"/>
+        <path id="wireCacheMem" class="wire"/>
+        <path id="wireMemCache" class="wire"/>
+        <path id="wireBypass" class="wire wire-bypass"/>
+        <text id="labelCpuCache" class="wire-label">CPU ↔ cache</text>
+        <text id="labelCacheMem" class="wire-label">cache ↔ memory</text>
+        <text id="labelBypass" class="wire-label wire-label--bypass">write around</text>
+        <g id="packet" class="packet" style="display:none">
+          <circle r="12" class="packet-ring"/>
+          <circle r="4" class="packet-core"/>
+          <text id="packetLabel" class="packet-label"></text>
+        </g>
+      </svg>
+
+      <article class="node node-cpu" id="nodeCpu" aria-labelledby="cpuHeading">
+        <header class="node-head">
+          <span class="node-num">01</span>
+          <h2 id="cpuHeading">CPU</h2>
+          <span class="node-badge" id="cpuBadge">idle</span>
+        </header>
+        <div class="node-art cpu-art">
+          <svg viewBox="0 0 150 56" aria-hidden="true">
+            <g class="pins">
+              <path d="M29 4v10M42 4v10M55 4v10M68 4v10M81 4v10M94 4v10M107 4v10M120 4v10"/>
+              <path d="M29 46v10M42 46v10M55 46v10M68 46v10M81 46v10M94 46v10M107 46v10M120 46v10"/>
+              <path d="M6 17h13M6 28h13M6 39h13M131 17h13M131 28h13M131 39h13"/>
+            </g>
+            <rect x="20" y="13" width="110" height="34" rx="5" class="chip-body"/>
+            <rect x="31" y="20" width="88" height="20" rx="3" class="chip-die"/>
+            <path d="M41 26h27M41 33h43" class="chip-trace"/>
+            <circle cx="103" cy="28" r="3.6" class="chip-core"/>
+          </svg>
+        </div>
+        <div class="cpu-current">
+          <span class="micro">Current access</span>
+          <div class="cpu-op-line"><span class="op-badge" id="cpuOp">—</span><strong id="cpuAddress">—</strong><span id="cpuValue" class="cpu-value"></span></div>
+          <small id="cpuMeta">No access yet</small>
+        </div>
+        <div class="cpu-decode" id="cpuDecode" aria-label="Decoded address parts">
+          <span><b>Block</b><code id="decBlock">—</code></span>
+          <span><b>Line</b><code id="decLine">—</code></span>
+          <span><b>Tag</b><code id="decTag">—</code></span>
+          <span><b>Offset</b><code id="decOffset">—</code></span>
+        </div>
+        <ol class="queue" id="queue" aria-label="Write trace"></ol>
+        <div class="node-foot">
+          <button type="button" class="text-btn" id="editTraceBtn2">Edit trace</button>
+          <span class="hint" id="traceCount">8 accesses</span>
+        </div>
+      </article>
+
+      <article class="node node-cache" id="nodeCache" aria-labelledby="cacheHeading">
+        <header class="node-head">
+          <span class="node-num">02</span>
+          <h2 id="cacheHeading">Cache <span class="node-sub">SRAM</span></h2>
+          <span class="node-badge" id="cacheGeom">4 cache lines</span>
+        </header>
+        <div class="node-art cache-art">
+          <svg viewBox="0 0 240 38" aria-hidden="true">
+            <g class="cache-banks">
+              <rect x="2" y="4" width="232" height="9" rx="2.5" class="cache-bank"/>
+              <rect x="2" y="16" width="232" height="9" rx="2.5" class="cache-bank"/>
+              <rect x="2" y="28" width="232" height="7" rx="2.5" class="cache-bank cache-bank--dim"/>
+              <path d="M12 8.5h46M69 8.5h46M126 8.5h46M183 8.5h38" class="cache-lines"/>
+              <path d="M12 20.5h46M69 20.5h46M126 20.5h46M183 20.5h38" class="cache-lines"/>
+              <path d="M12 31.5h56M79 31.5h56M146 31.5h72" class="cache-lines cache-lines--dim"/>
+              <circle cx="224" cy="8.5" r="1.8" class="cache-led"/>
+              <circle cx="224" cy="20.5" r="1.8" class="cache-led cache-led--dim"/>
+            </g>
+          </svg>
+        </div>
+        <div class="tablewrap cache-tablewrap">
+          <table class="data-table cache-table" id="cacheTable">
+            <caption class="sr-only">Cache lines with line, valid bit, dirty bit, tag, block, and data bytes.</caption>
+            <thead><tr><th scope="col">Line</th><th scope="col">V</th><th scope="col">D</th><th scope="col">Tag</th><th scope="col">Block</th><th scope="col">Data · 4 bytes</th></tr></thead>
+            <tbody id="cacheBody"></tbody>
+          </table>
+        </div>
+        <div class="cache-rule"><span>Mapping</span><strong id="mappingRule">direct · line = block mod 4</strong><span class="rule-tag" id="replacementTag">4 lines</span></div>
+        <div class="node-foot">
+          <span class="hint cache-focus" id="cacheFocus">All lines invalid</span>
+          <span class="legend"><i class="dot dot-v"></i> valid <i class="dot dot-d"></i> dirty</span>
+        </div>
+      </article>
+
+      <article class="node node-memory" id="nodeMemory" aria-labelledby="memoryHeading">
+        <header class="node-head">
+          <span class="node-num">03</span>
+          <h2 id="memoryHeading">Main memory <span class="node-sub">DRAM</span></h2>
+          <span class="node-badge" id="memoryBadge">256 B</span>
+        </header>
+        <div class="node-art memory-art">
+          <svg viewBox="0 0 220 38" aria-hidden="true">
+            <g class="ram-sticks">
+              <rect x="2" y="4" width="212" height="30" rx="4" class="ram-board"/>
+              <rect x="12" y="9" width="30" height="12" rx="2" class="ram-chip"/>
+              <rect x="48" y="9" width="30" height="12" rx="2" class="ram-chip"/>
+              <rect x="84" y="9" width="30" height="12" rx="2" class="ram-chip"/>
+              <rect x="120" y="9" width="30" height="12" rx="2" class="ram-chip"/>
+              <rect x="156" y="9" width="30" height="12" rx="2" class="ram-chip"/>
+              <path d="M12 26h174" class="ram-trace"/>
+              <path d="M10 34v-6M22 34v-6M34 34v-6M46 34v-6M58 34v-6M70 34v-6M82 34v-6M94 34v-6M106 34v-6M118 34v-6M130 34v-6M142 34v-6M154 34v-6M166 34v-6M178 34v-6M190 34v-6M202 34v-6" class="ram-pins"/>
+            </g>
+          </svg>
+        </div>
+        <div class="tablewrap memory-tablewrap">
+          <table class="data-table memory-table" id="memoryTable">
+            <caption class="sr-only">Main memory bytes. Each row holds one four-byte block; every byte is editable in hexadecimal.</caption>
+            <thead><tr><th scope="col">Blk</th><th scope="col">Addr</th><th scope="col">+0</th><th scope="col">+1</th><th scope="col">+2</th><th scope="col">+3</th></tr></thead>
+            <tbody id="memoryBody"></tbody>
+          </table>
+        </div>
+        <div class="node-foot">
+          <span class="hint">Hex bytes · editable</span>
+          <span class="hint" id="memNote">DRAM baseline</span>
+        </div>
+      </article>
+    </section>
+
+    <section class="readout" aria-label="Address calculation, memory traffic, and event log">
+      <article class="panel calc" aria-labelledby="calcHeading">
+        <header class="panel-head">
+          <h2 id="calcHeading">Address &amp; byte</h2>
+          <span class="mono" id="addrValue">—</span>
+        </header>
+        <div class="bits" id="bits"><span class="bits-empty">Play the trace to decode an address.</span></div>
+        <div class="formulas" id="formulas"></div>
+      </article>
+
+      <article class="panel traffic" aria-labelledby="trafficHeading">
+        <header class="panel-head">
+          <h2 id="trafficHeading">Memory traffic</h2>
+          <span class="mono" id="trafficPair">WB · WA</span>
+        </header>
+        <div class="counters" id="counters">
+          <div class="counter" data-counter="blockFetches"><span>Block fetches</span><strong id="ctrBlockFetches">0</strong></div>
+          <div class="counter" data-counter="memoryReads"><span>Memory reads</span><strong id="ctrMemoryReads">0</strong></div>
+          <div class="counter" data-counter="memoryWrites"><span>Memory writes</span><strong id="ctrMemoryWrites">0</strong></div>
+          <div class="counter" data-counter="dirtyWritebacks"><span>Dirty writebacks</span><strong id="ctrDirtyWritebacks">0</strong></div>
+          <div class="counter" data-counter="bytesFetched"><span>Bytes fetched</span><strong id="ctrBytesFetched">0</strong></div>
+          <div class="counter" data-counter="bytesWritten"><span>Bytes written</span><strong id="ctrBytesWritten">0</strong></div>
+        </div>
+        <p class="traffic-note" id="trafficNote">Writes stay in cache and set dirty. A write miss fetches the block first; a dirty eviction writes the whole block back.</p>
+      </article>
+
+      <article class="panel log-panel" aria-labelledby="logHeading">
+        <header class="panel-head">
+          <h2 id="logHeading">Event log</h2>
+          <button type="button" class="text-btn" id="clearLog">Clear</button>
+        </header>
+        <ol class="log" id="log" aria-live="polite"></ol>
+      </article>
+    </section>
+
+    <p class="model-note">Fixed cache substrate: direct-mapped, 4 cache lines, 4-byte blocks, 8-bit addresses. Placement is not configurable here; it belongs to the placement lab. This lab studies write policy.</p>
+  </main>
+
+  <footer class="footer">
+    <span>Cache Write Policy Lab</span>
+    <span>Write hit: WT / WB · Write miss: WA / NWA</span>
+    <span><a href="THEORY.md">Theory notes</a> · <a href="README.md">How the model works</a> · <a href="../index.html">All labs</a></span>
+  </footer>
+</div>
+
+<dialog class="dialog" id="traceDialog" aria-labelledby="traceTitle">
+  <form method="dialog" id="traceForm">
+    <header class="dialog-head">
+      <div><h2 id="traceTitle">Edit the write trace</h2></div>
+      <button type="submit" value="cancel" class="icon-btn" aria-label="Close">×</button>
+    </header>
+    <div class="dialog-body">
+      <label class="trace-label" for="traceText">Access sequence
+        <textarea id="traceText" rows="9" spellcheck="false"></textarea>
+      </label>
+      <p class="hint">One access per line, or separate with commas. Writes use a hex byte: <code>W:0x00=AA</code>. Reads use <code>R:0x00</code>. Addresses are 8-bit (0x00–0xFF); at most 24 operations. Applying a trace resets the cache, counters, and DRAM to the current baseline.</p>
+      <p class="dialog-error" id="traceError" role="alert"></p>
+    </div>
+    <footer class="dialog-foot">
+      <div class="dialog-left">
+        <button type="button" class="btn btn-ghost" id="loadDemoTrace">Load demo trace</button>
+        <button type="button" class="btn btn-ghost" id="restoreMemory">Restore demo memory</button>
+      </div>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn btn-ghost">Cancel</button>
+        <button type="button" class="btn btn-primary" id="applyTrace">Apply and reset</button>
+      </div>
+    </footer>
+  </form>
+</dialog>
+
+<noscript><p class="noscript">This simulator needs JavaScript to draw the cache and animate the write path.</p></noscript>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

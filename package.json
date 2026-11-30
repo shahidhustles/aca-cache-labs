@@ -1,0 +1,13 @@
+{
+  "name": "aca-cache-labs",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ACA course project: interactive cache placement, replacement, and write-policy labs.",
+  "scripts": {
+    "test": "node placement/tests/model.test.cjs && node replacement/tests/model.test.cjs && node write-policy/tests/model.test.cjs",
+    "serve": "python3 -m http.server 8080"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

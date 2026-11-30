@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cache Replacement Lab · FIFO, LRU, LFU, Random, MRU, Optimal, PLRU, ARC</title>
+<meta name="description" content="An interactive cache replacement policy lab. Watch a full four-line cache choose a victim before the line is filled from main memory.">
+<meta name="theme-color" content="#0a0e11">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Cache Replacement Lab">
+<meta property="og:description" content="When the cache is full, who leaves? An original victim-selection visualization for eight replacement policies.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="../index.html" aria-label="Back to all cache labs" title="Back to all cache labs">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="3" y="3" width="26" height="26" rx="5" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M8 10h16M8 16h10M8 22h6" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M23 16v6h-4" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <circle cx="23" cy="16" r="2" fill="currentColor"/>
+      </svg>
+      <span class="brand-text"><strong>Replacement Lab</strong><small>ACA course project</small></span>
+    </a>
+    <div class="top-actions">
+      <button type="button" class="btn btn-ghost" id="editBtn">Edit run</button>
+      <button type="button" class="btn btn-ghost" id="resetBtn">Reset</button>
+      <button type="button" class="btn btn-ghost" id="stepBtn">Step</button>
+      <button type="button" class="btn btn-primary" id="playBtn" aria-pressed="false">
+        <svg class="icon" id="playIcon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5 12 8l-7 4.5z" fill="currentColor"/></svg>
+        <span id="playLabel">Play</span>
+      </button>
+      <button type="button" class="btn btn-ghost" id="ffBtn" aria-pressed="false">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4 7 8l-4.5 4zM8 4l5 4-5 4z" fill="currentColor"/></svg>
+        <span>Fast forward</span>
+      </button>
+      <label class="speed" for="speed">Speed
+        <select id="speed">
+          <option value="0.25">0.25×</option>
+          <option value="0.5" selected>0.5×</option>
+          <option value="1">1×</option>
+          <option value="1.6">1.6×</option>
+          <option value="2.4">2.4×</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro" aria-labelledby="pageTitle">
+      <div class="intro-copy">
+        <h1 id="pageTitle">When the cache is full, who leaves?</h1>
+        <p class="lede">Replacement is not placement. The cache is already built and fixed at four lines. This lab asks one question: when all four lines hold blocks, which line becomes the victim? No placement controls; the policy is the only variable.</p>
+      </div>
+      <div class="runstate" aria-live="polite">
+        <div class="runstate-top"><span id="phaseTag">Ready</span><span id="reqCounter">Request 0 of 12</span></div>
+        <strong id="phaseTitle">Press play to start</strong>
+        <p id="phaseDetail">Watch the victim decision happen before the line is filled from main memory.</p>
+        <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+        <div class="statstrip">
+          <span>Hits <b id="statHits">0</b></span>
+          <span>Misses <b id="statMisses">0</b></span>
+          <span>Evictions <b id="statEvictions">0</b></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="policybar" aria-label="Replacement policy">
+      <div class="policybar-head">
+        <span class="micro">Replacement policy</span>
+        <strong id="policyFull">LRU</strong>
+      </div>
+      <div class="policy-tabs" id="policyTabs" role="group" aria-label="Choose a replacement policy">
+        <button type="button" data-policy="fifo" aria-pressed="false">FIFO</button>
+        <button type="button" data-policy="lru" class="is-active" aria-pressed="true">LRU</button>
+        <button type="button" data-policy="lfu" aria-pressed="false">LFU</button>
+        <button type="button" data-policy="random" aria-pressed="false">Random</button>
+        <button type="button" data-policy="mru" aria-pressed="false">MRU</button>
+        <button type="button" data-policy="optimal" aria-pressed="false">Optimal</button>
+        <button type="button" data-policy="plru" aria-pressed="false">PLRU</button>
+        <button type="button" data-policy="arc" aria-pressed="false">ARC <em>modern</em></button>
+      </div>
+      <a class="compare-jump" href="#compare">Compare all 8 <span aria-hidden="true">↓</span></a>
+    </section>
+    <p class="policy-summary"><strong id="policyName">LRU</strong><span id="policySummary">Removes the block that has not been accessed for the longest time.</span><span class="policy-rule-inline" id="policyRuleInline">Victim = smallest last-use tick.</span></p>
+
+    <section class="stage" id="stage" aria-label="CPU, cache, and main memory">
+      <svg class="wires" id="wires" aria-hidden="true">
+        <path id="wireCpuCache" class="wire wire-cpu"/>
+        <path id="wireMemCache" class="wire wire-mem"/>
+        <text id="labelCpuCache" class="wire-label">lookup</text>
+        <text id="labelMemCache" class="wire-label">fetch / fill</text>
+        <g id="packet" class="packet" style="display:none">
+          <circle r="11" class="packet-ring"/>
+          <circle r="4.5" class="packet-core"/>
+        </g>
+      </svg>
+
+      <article class="node node-cpu" id="nodeCpu" aria-labelledby="cpuHeading">
+        <header class="node-head">
+          <span class="node-num">01</span>
+          <h2 id="cpuHeading">CPU</h2>
+          <span class="node-badge" id="cpuBadge">requests</span>
+        </header>
+        <div class="node-art cpu-art">
+          <svg viewBox="0 0 150 82" aria-hidden="true">
+            <g class="pins">
+              <path d="M28 6v14M40 6v14M52 6v14M64 6v14M76 6v14M88 6v14M100 6v14M112 6v14"/>
+              <path d="M28 62v14M40 62v14M52 62v14M64 62v14M76 62v14M88 62v14M100 62v14M112 62v14"/>
+              <path d="M6 24h14M6 36h14M6 48h14M130 24h14M130 36h14M130 48h14"/>
+            </g>
+            <rect x="20" y="18" width="110" height="46" rx="5" class="chip-body"/>
+            <rect x="32" y="27" width="86" height="28" rx="3" class="chip-die"/>
+            <path d="M42 36h28M42 44h44" class="chip-trace"/>
+            <circle cx="96" cy="40" r="4" class="chip-core"/>
+          </svg>
+        </div>
+        <div class="cpu-current">
+          <span class="micro">Current request</span>
+          <strong id="cpuAddress">—</strong>
+          <small id="cpuMeta">No request yet</small>
+        </div>
+        <ol class="queue" id="queue" aria-label="CPU request queue"></ol>
+        <div class="flowsteps" aria-label="Replacement flow">
+          <span data-flow="lookup">Lookup</span><i>→</i>
+          <span data-flow="victim">Victim</span><i>→</i>
+          <span data-flow="fetch">Fetch</span><i>→</i>
+          <span data-flow="return">Return</span>
+        </div>
+        <button type="button" class="text-btn trace-btn" id="editTraceBtn">Edit trace</button>
+      </article>
+
+      <article class="node node-cache" id="nodeCache" aria-labelledby="cacheHeading">
+        <header class="node-head">
+          <span class="node-num">02</span>
+          <h2 id="cacheHeading">Cache <span class="node-sub">SRAM</span></h2>
+          <span class="node-badge" id="cacheGeom">4 cache lines</span>
+        </header>
+        <div class="node-art cache-art">
+          <svg viewBox="0 0 240 48" aria-hidden="true">
+            <g class="cache-banks">
+              <rect x="2" y="5" width="232" height="12" rx="3" class="cache-bank"/>
+              <rect x="2" y="20" width="232" height="12" rx="3" class="cache-bank"/>
+              <rect x="2" y="35" width="232" height="9" rx="3" class="cache-bank cache-bank--dim"/>
+              <path d="M12 11h48M70 11h48M128 11h48M186 11h36" class="cache-lines"/>
+              <path d="M12 26h48M70 26h48M128 26h48M186 26h36" class="cache-lines"/>
+              <path d="M12 40h60M82 40h60M152 40h70" class="cache-lines cache-lines--dim"/>
+              <circle cx="222" cy="11" r="2" class="cache-led"/>
+              <circle cx="222" cy="26" r="2" class="cache-led cache-led--dim"/>
+            </g>
+          </svg>
+        </div>
+        <div class="tablewrap">
+          <table class="data-table cache-table" id="cacheTable">
+            <caption class="sr-only">Four cache lines with line number, valid bit, dirty bit, tag, block, data, and the metadata used by the selected replacement policy.</caption>
+            <thead><tr><th scope="col">Line</th><th scope="col">V</th><th scope="col">D</th><th scope="col">Tag</th><th scope="col">Block</th><th scope="col">Data</th><th scope="col" id="cacheMetaHeader">Last use</th></tr></thead>
+            <tbody id="cacheBody"></tbody>
+          </table>
+        </div>
+        <div class="cache-rule"><span>Policy metadata</span><strong id="cacheRule">LRU · last-use tick</strong></div>
+        <div class="node-foot">
+          <span class="hint" id="cacheHint">4 B blocks · dirty fixed 0</span>
+          <span class="legend"><i class="dot dot-v"></i> valid <i class="dot dot-d"></i> dirty</span>
+        </div>
+      </article>
+
+      <article class="node node-memory" id="nodeMemory" aria-labelledby="memoryHeading">
+        <header class="node-head">
+          <span class="node-num">03</span>
+          <h2 id="memoryHeading">Main memory <span class="node-sub">DRAM</span></h2>
+          <span class="node-badge" id="memoryBadge">9 blocks</span>
+        </header>
+        <div class="node-art memory-art">
+          <svg viewBox="0 0 220 48" aria-hidden="true">
+            <g class="ram-sticks">
+              <rect x="2" y="6" width="212" height="37" rx="4" class="ram-board"/>
+              <rect x="12" y="12" width="30" height="16" rx="2" class="ram-chip"/>
+              <rect x="48" y="12" width="30" height="16" rx="2" class="ram-chip"/>
+              <rect x="84" y="12" width="30" height="16" rx="2" class="ram-chip"/>
+              <rect x="120" y="12" width="30" height="16" rx="2" class="ram-chip"/>
+              <rect x="156" y="12" width="30" height="16" rx="2" class="ram-chip"/>
+              <path d="M12 34h174" class="ram-trace"/>
+              <path d="M10 43v-8M22 43v-8M34 43v-8M46 43v-8M58 43v-8M70 43v-8M82 43v-8M94 43v-8M106 43v-8M118 43v-8M130 43v-8M142 43v-8M154 43v-8M166 43v-8M178 43v-8M190 43v-8M202 43v-8" class="ram-pins"/>
+            </g>
+          </svg>
+        </div>
+        <div class="tablewrap">
+          <table class="data-table memory-table" id="memoryTable">
+            <caption class="sr-only">Main memory blocks. Edit an address or data block. A fill reads the matching block.</caption>
+            <thead><tr><th scope="col">Address</th><th scope="col">Block</th><th scope="col">Data</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody id="memoryBody"></tbody>
+          </table>
+        </div>
+        <div class="node-foot">
+          <button type="button" class="text-btn" id="addMemory">+ Add block</button>
+          <span class="hint">Edit data in place · blocked fill</span>
+        </div>
+      </article>
+    </section>
+
+    <section class="replacement" aria-label="Victim selection and reasoning">
+      <article class="panel victim-panel" aria-labelledby="victimHeading">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">Victim selection</p>
+            <h2 id="victimHeading">4 cache lines</h2>
+          </div>
+          <span class="policy-badge" id="victimPolicyBadge">LRU</span>
+        </div>
+        <p class="victim-sub" id="victimSub">The replacement rule runs on a miss only when all four cache lines are valid. Until then, the new block takes the free line.</p>
+        <div class="victim-lines" id="victimLines"></div>
+        <div class="victim-aux" id="victimAux"></div>
+      </article>
+
+      <article class="panel decision-panel" aria-labelledby="decisionHeading">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">Decision</p>
+            <h2 id="decisionHeading">Why this victim?</h2>
+          </div>
+        </div>
+        <h3 id="decisionTitle">Waiting for a full cache</h3>
+        <p id="decisionDetail">Select a policy, then run the trace. On the first eviction the victim rule will be shown here in plain language.</p>
+        <div class="rulebox">
+          <span>Exact rule</span>
+          <p id="decisionRule">Victim = the resident line with the smallest last-use tick.</p>
+        </div>
+        <div class="rulebox rulebox--tie">
+          <span>Tie-break</span>
+          <p id="decisionTie">Last-use ticks are unique: every hit and every fill refreshes the tick.</p>
+        </div>
+        <p class="decision-meta" id="decisionMeta">A hit never runs the victim rule.</p>
+      </article>
+    </section>
+
+    <section class="analysis" id="compare" aria-label="Policy comparison and event log">
+      <article class="panel compare-panel" aria-labelledby="compareHeading">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">One trace · eight policies</p>
+            <h2 id="compareHeading">Same cache, same requests</h2>
+          </div>
+          <span class="mono" id="compareMeta">seed 0x5EED1234</span>
+        </div>
+        <p class="compare-note">Optimal gets the rest of the trace as future knowledge and is an offline benchmark. Every other policy sees the same past only. Select a row to run that policy.</p>
+        <div class="tablewrap tablewrap--compare">
+          <table class="data-table compare-table">
+            <caption class="sr-only">Hit rates and victim sequences for all eight replacement policies on the current trace.</caption>
+            <thead><tr><th scope="col">Policy</th><th scope="col">Hits</th><th scope="col">Misses</th><th scope="col">Hit rate</th><th scope="col">Victim blocks</th><th scope="col"><span class="sr-only">Select</span></th></tr></thead>
+            <tbody id="compareBody"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="panel log-panel" aria-labelledby="logHeading">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">Trace</p>
+            <h2 id="logHeading">Event log</h2>
+          </div>
+          <button type="button" class="text-btn" id="clearLog">Clear</button>
+        </div>
+        <ol class="log" id="log" aria-live="polite"></ol>
+      </article>
+    </section>
+
+    <section class="theory" id="theory" aria-labelledby="theoryHeading">
+      <div class="theory-head">
+        <div>
+          <h2 id="theoryHeading">Replacement is separate from placement.</h2>
+        </div>
+        <p class="theory-lede">Placement belongs to the placement lab. This lab asks one question: which resident line leaves when the four-line cache is full? The cache is fixed, so the policy is the only variable.</p>
+      </div>
+      <div class="theory-callout">
+        <strong>About the diagrams.</strong>
+        <p>The victim board above is an original visualization for this lab. A common three-line LRU example is documented in THEORY.md; it is not a diagram.</p>
+      </div>
+      <div class="tablewrap tablewrap--theory">
+        <table class="data-table theory-table">
+          <caption class="sr-only">Exact victim rules and tie-breakers for the eight replacement policies.</caption>
+          <thead><tr><th scope="col">Policy</th><th scope="col">Victim rule</th><th scope="col">Tie-break / detail</th><th scope="col">Metadata shown</th></tr></thead>
+          <tbody id="theoryBody"></tbody>
+        </table>
+      </div>
+      <div class="theory-notes">
+        <p><strong>ARC is a modern extension.</strong> Adaptive Replacement Cache is a hybrid policy that adapts between recency and frequency. This lab uses a teaching version with T1/T2 resident lists and B1/B2 ghost lists, sized for four lines.</p>
+        <p><strong>RR means Random Replacement here.</strong> Some sources use RR for Random Replacement. This lab treats Random as a seeded random victim, not round-robin.</p>
+        <p><a href="THEORY.md">Read THEORY.md</a> for the exact rules, tie-breakers, and model.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Replacement model · 4 cache lines · 4-byte blocks · 8-bit addresses</span>
+    <span>No placement controls · policy is the only variable</span>
+    <span><a href="README.md">README</a> · <a href="THEORY.md">THEORY</a> · <a href="../index.html">All labs</a></span>
+  </footer>
+</div>
+
+<dialog class="dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+  <form method="dialog" id="settingsForm">
+    <header class="dialog-head">
+      <div><h2 id="settingsTitle">Edit the trace and seed</h2></div>
+      <button type="submit" value="cancel" class="icon-btn" aria-label="Close">×</button>
+    </header>
+    <div class="dialog-body">
+      <p class="dialog-note">The cache is fixed at four lines with 4-byte blocks. Edit the request trace and the Random seed; main-memory data is edited in the table.</p>
+      <div class="field-grid field-grid--one">
+        <label>Random seed
+          <input id="cfgSeed" type="text" inputmode="numeric" value="1592594996" spellcheck="false">
+        </label>
+      </div>
+      <label class="full">CPU request trace
+        <textarea id="cfgRequests" rows="3" spellcheck="false">0x00, 0x04, 0x08, 0x0C, 0x00, 0x10, 0x00, 0x04, 0x14, 0x08, 0x18, 0x20</textarea>
+      </label>
+      <p class="hint">Hex or decimal, comma/space separated, up to 24 requests. Addresses are 8-bit and rounded down to a block start. Main memory data is edited in the table.</p>
+      <p class="dialog-error" id="cfgError" role="alert"></p>
+    </div>
+    <footer class="dialog-foot">
+      <button type="button" class="btn btn-ghost" id="resetDemo">Reset demo data</button>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn btn-ghost">Cancel</button>
+        <button type="button" class="btn btn-primary" id="applySettings">Apply and reset</button>
+      </div>
+    </footer>
+  </form>
+</dialog>
+
+<noscript><p class="noscript">This simulator needs JavaScript to draw the victim selection and transfer.</p></noscript>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

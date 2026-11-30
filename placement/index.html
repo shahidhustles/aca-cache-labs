@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cache Placement Lab · Direct, set, and fully associative mapping</title>
+<meta name="description" content="An interactive cache placement simulator. The CPU checks the cache first, then a miss is filled from main memory and lands in the mapped cache line.">
+<meta name="theme-color" content="#0a0e11">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Cache Placement Lab">
+<meta property="og:description" content="The CPU checks the cache first. On a miss, watch the block move from main memory into the mapped cache line.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="../index.html" aria-label="Back to all cache labs" title="Back to all cache labs">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="3" y="3" width="26" height="26" rx="5" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M9 9h14M9 16h14M9 23h14" stroke="currentColor" stroke-width="1.4"/>
+        <circle cx="16" cy="16" r="2.4" fill="currentColor"/>
+      </svg>
+      <span class="brand-text"><strong>Placement Lab</strong><small>ACA course project</small></span>
+    </a>
+    <div class="top-actions">
+      <div class="segmented" id="mappingSwitch" role="group" aria-label="Mapping technique">
+        <button type="button" data-mapping="direct" class="is-active" aria-pressed="true">Direct</button>
+        <button type="button" data-mapping="set" aria-pressed="false">Set associative</button>
+        <button type="button" data-mapping="full" aria-pressed="false">Fully associative</button>
+      </div>
+      <div class="segmented segmented--ways" id="waysSwitch" role="group" aria-label="Set associativity" hidden>
+        <button type="button" data-ways="2" class="is-active" aria-pressed="true">2-way</button>
+        <button type="button" data-ways="4" aria-pressed="false">4-way</button>
+      </div>
+      <button type="button" class="btn btn-ghost" id="settingsBtn">Edit demo</button>
+      <button type="button" class="btn btn-ghost" id="resetBtn">Reset</button>
+      <button type="button" class="btn btn-ghost" id="stepBtn">Step</button>
+      <button type="button" class="btn btn-primary" id="playBtn" aria-pressed="false">
+        <svg class="icon" id="playIcon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5 12 8l-7 4.5z" fill="currentColor"/></svg>
+        <span id="playLabel">Play</span>
+      </button>
+      <button type="button" class="btn btn-ghost" id="ffBtn" aria-pressed="false">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4 7 8l-4.5 4zM8 4l5 4-5 4z" fill="currentColor"/></svg>
+        <span>Fast forward</span>
+      </button>
+      <label class="speed" for="speed">Speed
+        <select id="speed">
+          <option value="0.25">0.25×</option>
+          <option value="0.5" selected>0.5×</option>
+          <option value="1">1×</option>
+          <option value="1.6">1.6×</option>
+          <option value="2.4">2.4×</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro" aria-labelledby="pageTitle">
+      <div class="intro-copy">
+        <h1 id="pageTitle">The CPU checks the cache first.</h1>
+        <p class="lede">Direct, set associative, and fully associative mapping, with the tag, index, valid bit, and data shown at every step. A hit comes back from cache; a miss is filled from main memory.</p>
+      </div>
+      <div class="runstate" aria-live="polite">
+        <div class="runstate-top"><span id="phaseTag">Ready</span><span id="reqCounter">Request 0 of 5</span></div>
+        <strong id="phaseTitle">Press play to start</strong>
+        <p id="phaseDetail">The CPU will request a block from main memory.</p>
+        <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+      </div>
+    </section>
+
+    <section class="stage" id="stage" aria-label="CPU, cache, and main memory">
+      <svg class="wires" id="wires" aria-hidden="true">
+        <path id="wireMemCache" class="wire"/>
+        <path id="wireCpuCache" class="wire wire-cpu"/>
+        <text id="labelMemCache" class="wire-label">request / fill</text>
+        <text id="labelCpuCache" class="wire-label">lookup / data</text>
+        <g id="packet" class="packet" style="display:none">
+          <circle r="11" class="packet-ring"/>
+          <circle r="4.5" class="packet-core"/>
+        </g>
+      </svg>
+
+      <article class="node node-cpu" id="nodeCpu" aria-labelledby="cpuHeading">
+        <header class="node-head">
+          <span class="node-num">01</span>
+          <h2 id="cpuHeading">CPU</h2>
+          <span class="node-badge" id="cpuBadge">idle</span>
+        </header>
+        <div class="node-art cpu-art">
+          <svg viewBox="0 0 150 82" aria-hidden="true">
+            <g class="pins">
+              <path d="M28 6v14M40 6v14M52 6v14M64 6v14M76 6v14M88 6v14M100 6v14M112 6v14"/>
+              <path d="M28 62v14M40 62v14M52 62v14M64 62v14M76 62v14M88 62v14M100 62v14M112 62v14"/>
+              <path d="M6 24h14M6 36h14M6 48h14M130 24h14M130 36h14M130 48h14"/>
+            </g>
+            <rect x="20" y="18" width="110" height="46" rx="5" class="chip-body"/>
+            <rect x="32" y="27" width="86" height="28" rx="3" class="chip-die"/>
+            <path d="M42 36h28M42 44h44" class="chip-trace"/>
+            <circle cx="96" cy="40" r="4" class="chip-core"/>
+          </svg>
+        </div>
+        <div class="cpu-current">
+          <span class="micro">Current request</span>
+          <strong id="cpuAddress">—</strong>
+          <small id="cpuMeta">No request yet</small>
+        </div>
+        <ol class="queue" id="queue" aria-label="CPU request queue"></ol>
+        <div class="flowsteps" aria-label="Placement flow"><span data-flow="lookup">Lookup</span><i>→</i><span data-flow="transfer">Transfer</span><i>→</i><span data-flow="return">Return</span></div>
+      </article>
+
+      <article class="node node-cache" id="nodeCache" aria-labelledby="cacheHeading">
+        <header class="node-head">
+          <span class="node-num">02</span>
+          <h2 id="cacheHeading">Cache <span class="node-sub">SRAM</span></h2>
+          <span class="node-badge" id="cacheGeom">4 lines · 4 sets · 1-way</span>
+        </header>
+        <div class="node-art cache-art">
+          <svg viewBox="0 0 240 48" aria-hidden="true">
+            <g class="cache-banks">
+              <rect x="2" y="5" width="232" height="12" rx="3" class="cache-bank"/>
+              <rect x="2" y="20" width="232" height="12" rx="3" class="cache-bank"/>
+              <rect x="2" y="35" width="232" height="9" rx="3" class="cache-bank cache-bank--dim"/>
+              <path d="M12 11h48M70 11h48M128 11h48M186 11h36" class="cache-lines"/>
+              <path d="M12 26h48M70 26h48M128 26h48M186 26h36" class="cache-lines"/>
+              <path d="M12 40h60M82 40h60M152 40h70" class="cache-lines cache-lines--dim"/>
+              <circle cx="222" cy="11" r="2" class="cache-led"/>
+              <circle cx="222" cy="26" r="2" class="cache-led cache-led--dim"/>
+            </g>
+          </svg>
+        </div>
+        <div class="tablewrap">
+          <table class="data-table cache-table" id="cacheTable">
+            <caption class="sr-only">Cache lines with line or set, way, valid bit, dirty bit, tag, block, and data.</caption>
+            <thead><tr><th scope="col" id="cacheSetHeader">Set</th><th scope="col">Way</th><th scope="col">V</th><th scope="col">D</th><th scope="col">Tag</th><th scope="col">Block</th><th scope="col">Data</th></tr></thead>
+            <tbody id="cacheBody"></tbody>
+          </table>
+        </div>
+        <div class="cache-rule"><span>Placement rule</span><strong id="cacheRule">line = block mod 4</strong></div>
+        <div class="node-foot">
+          <span class="hint" id="cacheHint">16 B cache / 4 B blocks = 4 lines · dirty 0</span>
+          <span class="legend"><i class="dot dot-v"></i> valid <i class="dot dot-d"></i> dirty</span>
+        </div>
+      </article>
+
+      <article class="node node-memory" id="nodeMemory" aria-labelledby="memoryHeading">
+        <header class="node-head">
+          <span class="node-num">03</span>
+          <h2 id="memoryHeading">Main memory <span class="node-sub">DRAM</span></h2>
+          <span class="node-badge" id="memoryBadge">8 entries</span>
+        </header>
+        <div class="node-art memory-art">
+          <svg viewBox="0 0 220 48" aria-hidden="true">
+            <g class="ram-sticks">
+              <rect x="2" y="6" width="212" height="37" rx="4" class="ram-board"/>
+              <rect x="12" y="12" width="30" height="16" rx="2" class="ram-chip"/>
+              <rect x="48" y="12" width="30" height="16" rx="2" class="ram-chip"/>
+              <rect x="84" y="12" width="30" height="16" rx="2" class="ram-chip"/>
+              <rect x="120" y="12" width="30" height="16" rx="2" class="ram-chip"/>
+              <rect x="156" y="12" width="30" height="16" rx="2" class="ram-chip"/>
+              <path d="M12 34h174" class="ram-trace"/>
+              <path d="M10 43v-8M22 43v-8M34 43v-8M46 43v-8M58 43v-8M70 43v-8M82 43v-8M94 43v-8M106 43v-8M118 43v-8M130 43v-8M142 43v-8M154 43v-8M166 43v-8M178 43v-8M190 43v-8M202 43v-8" class="ram-pins"/>
+            </g>
+          </svg>
+        </div>
+        <div class="tablewrap">
+          <table class="data-table" id="memoryTable">
+            <caption class="sr-only">Main memory entries. Edit an address or data block; the block number is calculated.</caption>
+            <thead><tr><th scope="col">Address</th><th scope="col">Block</th><th scope="col">Data</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody id="memoryBody"></tbody>
+          </table>
+        </div>
+        <div class="node-foot">
+          <button type="button" class="text-btn" id="addMemory">+ Add entry</button>
+          <span class="hint">Edit data in place</span>
+        </div>
+      </article>
+    </section>
+
+    <section class="readout" aria-label="Address calculation, transfer, and event log">
+      <article class="panel calc" aria-labelledby="calcHeading">
+        <header class="panel-head">
+          <h2 id="calcHeading">Address split</h2>
+          <span class="mono" id="addrValue">0x00</span>
+        </header>
+        <div class="bits" id="bits"></div>
+        <div class="formulas" id="formulas"></div>
+      </article>
+
+      <article class="panel transfer" aria-labelledby="transferHeading">
+        <header class="panel-head">
+          <h2 id="transferHeading">Transfer</h2>
+          <span class="mono" id="transferTarget">line —</span>
+        </header>
+        <div class="transfer-grid" id="transferGrid"></div>
+      </article>
+
+      <article class="panel log-panel" aria-labelledby="logHeading">
+        <header class="panel-head">
+          <h2 id="logHeading">Event log</h2>
+          <button type="button" class="text-btn" id="clearLog">Clear</button>
+        </header>
+        <ol class="log" id="log" aria-live="polite"></ol>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Placement model · 8-bit addresses</span>
+    <span>Direct · set associative · fully associative</span>
+    <span><a href="README.md">How the model works</a> · <a href="../index.html">All labs</a></span>
+  </footer>
+</div>
+
+<dialog class="dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+  <form method="dialog" id="settingsForm">
+    <header class="dialog-head">
+      <div><h2 id="settingsTitle">Edit the cache and the run</h2></div>
+      <button type="submit" value="cancel" class="icon-btn" aria-label="Close">×</button>
+    </header>
+    <div class="dialog-body">
+      <div class="field-grid">
+        <label>Cache lines
+          <select id="cfgLines"><option>2</option><option selected>4</option><option>8</option><option>16</option></select>
+        </label>
+        <label>Block size (bytes)
+          <select id="cfgBlock"><option>2</option><option selected>4</option><option>8</option><option>16</option></select>
+        </label>
+        <label>Set associativity
+          <select id="cfgWays"><option selected>2</option><option>4</option></select>
+        </label>
+        <label>Mapping
+          <select id="cfgMapping"><option value="direct">Direct</option><option value="set">Set associative</option><option value="full">Fully associative</option></select>
+        </label>
+      </div>
+      <label class="full">CPU request sequence
+        <textarea id="cfgRequests" rows="3" spellcheck="false">0x00, 0x10, 0x08, 0x08, 0x18</textarea>
+      </label>
+      <p class="hint">Hex or decimal, comma separated, up to 12 requests. Addresses are 8-bit. Memory rows are edited directly in the main memory table; requests are rounded down to a block start.</p>
+      <p class="dialog-error" id="cfgError" role="alert"></p>
+    </div>
+    <footer class="dialog-foot">
+      <button type="button" class="btn btn-ghost" id="resetDemo">Reset demo data</button>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn btn-ghost">Cancel</button>
+        <button type="button" class="btn btn-primary" id="applySettings">Apply and reset</button>
+      </div>
+    </footer>
+  </form>
+</dialog>
+
+<noscript><p class="noscript">This simulator needs JavaScript to draw the cache and animate the transfer.</p></noscript>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

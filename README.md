@@ -1,0 +1,103 @@
+# ACA Course Project: Cache Memory Labs
+
+Three interactive cache labs built as the **ACA Course Project**. Each lab takes one cache question and changes only the controls that question needs.
+
+![Cache Memory Labs landing page](preview.png)
+
+Live site: <https://shahidhustles.github.io/aca-cache-labs/>
+
+Open [index.html](index.html) locally to run the same site.
+
+## The three labs
+
+| Lab | Question | Cache setup | Theory |
+| --- | --- | --- | --- |
+| [Placement](https://shahidhustles.github.io/aca-cache-labs/placement/) | Where can a block go? | Configurable: direct, set associative (2-way or 4-way), fully associative | [README](placement/README.md) |
+| [Replacement](https://shahidhustles.github.io/aca-cache-labs/replacement/) | Which line leaves? | Fixed: 4-line fully associative cache, 8 policies | [THEORY](replacement/THEORY.md) |
+| [Write policy](https://shahidhustles.github.io/aca-cache-labs/write-policy/) | When does memory change? | Fixed: 4-line direct-mapped cache, 4 hit/miss pairings | [THEORY](write-policy/THEORY.md) |
+
+### Why the cache setups differ
+
+Placement is the only lab that teaches mapping, so it is the only lab with mapping and associativity controls. A sensible order is placement, then replacement, then write policy.
+
+Replacement needs more than one line per set. In a direct-mapped cache, every policy is forced to evict the same line, so FIFO, LRU, LFU, MRU, and the rest all produce the same victim. The replacement lab fixes the cache at four fully associative lines so the policy is the only variable.
+
+Write policy does not depend on associativity. That lab fixes the cache at four direct-mapped lines so write-through/write-back and write allocate/no-write allocate are the only variables.
+
+## Demo videos
+
+All three were recorded at **0.5x** with Fast forward off. No audio.
+
+| Lab | Video | Length | What it shows |
+| --- | --- | --- | --- |
+| Placement | [placement-demo.mp4](videos/placement-demo.mp4) | 1:54 | Direct, set associative with 2-way and 4-way, and fully associative fills |
+| Replacement | [replacement-demo.mp4](videos/replacement-demo.mp4) | 1:31 | LRU and MRU on one trace, then the table for all eight policies |
+| Write policy | [write-policy-demo.mp4](videos/write-policy-demo.mp4) | 1:16 | Write-back + write allocate, then write-through + no-write allocate |
+
+## What each lab covers
+
+### Placement
+
+- Direct mapping, set associative mapping, and fully associative mapping.
+- 2-way and 4-way set associative caches.
+- Tag, index, offset, valid bit, and block data shown at each step.
+- CPU lookup first, then a memory fill on a miss.
+- Editable requests and main memory.
+
+### Replacement
+
+- FIFO, LRU, LFU, Random, MRU, Optimal, Pseudo-LRU, and ARC.
+- A victim board that shows the metadata behind the choice before the fill.
+- A comparison table that runs all eight policies on the same trace.
+- ARC is labeled a modern extension because it is a newer hybrid policy, not one of the classic algorithms.
+
+### Write policy
+
+- Write-through and write-back as hit policies.
+- Write allocate and no-write allocate as miss policies.
+- All four pairings: WT + WA, WT + NWA, WB + WA, WB + NWA.
+- Dirty bits, dirty writebacks, write-around, block fetches, and traffic counters.
+- An editable trace with reads, writes, addresses, and byte values.
+
+## Run it
+
+No build step and no dependencies.
+
+```bash
+python3 -m http.server 8080
+```
+
+Then open <http://localhost:8080>. Opening `index.html` directly also works.
+
+## Tests
+
+```bash
+npm test
+```
+
+The suite runs 59 model checks: 16 for placement, 26 for replacement, and 17 for write policy. The write-policy suite also checks that the shipped UI contains no placement controls.
+
+## Model notes
+
+Two model choices are documented instead of hidden.
+
+- Some sources use **RR** for Random Replacement. The lab treats RR as Random Replacement, not round-robin.
+- A common LRU example uses three blocks. The replacement lab keeps four lines so a victim choice always exists, and documents the three-line example in [THEORY.md](replacement/THEORY.md).
+
+## Project structure
+
+```text
+aca-cache-labs/
+  index.html          landing page
+  styles.css
+  placement/          placement lab and model tests
+  replacement/        replacement lab, theory, and model tests
+  write-policy/       write policy lab, theory, and model tests
+  videos/             recorded walkthroughs
+```
+
+Each lab is a standalone static app with its own `index.html`, `style.css`, `app.js`, `model.js`, and test suite.
+
+## Project
+
+This repository is the ACA course project submission. The labs are standalone and do not depend on external material.

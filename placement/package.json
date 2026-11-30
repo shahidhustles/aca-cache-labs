@@ -1,0 +1,12 @@
+{
+  "name": "cache-placement-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A standalone cache placement simulator with direct, set associative, and fully associative mapping.",
+  "scripts": {
+    "test": "node tests/model.test.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

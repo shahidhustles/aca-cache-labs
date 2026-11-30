@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACA Course Project · Cache Memory Labs</title>
+<meta name="description" content="ACA course project: three interactive cache memory labs for placement, replacement, and write policy.">
+<meta name="theme-color" content="#090d10">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ACA Course Project · Cache Memory Labs">
+<meta property="og:description" content="Placement, replacement, and write policy as three separate interactive labs.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="ACA Cache Labs home">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="3" y="3" width="26" height="26" rx="5" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M9 9h14M9 16h14M9 23h14" stroke="currentColor" stroke-width="1.4"/>
+        <circle cx="16" cy="16" r="2.4" fill="currentColor"/>
+      </svg>
+      <span class="brand-text"><strong>Cache Labs</strong><small>ACA course project</small></span>
+    </a>
+    <nav class="topnav" aria-label="Page sections">
+      <a href="#labs">Labs</a>
+      <a href="#videos">Videos</a>
+      <a href="#about">About</a>
+    </nav>
+    <a class="repo-link" href="https://github.com/shahidhustles/aca-cache-labs" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="pageTitle">
+      <div class="hero-copy">
+        <h1 id="pageTitle">One cache.<br><span>Three questions.</span></h1>
+        <p class="lede">Placement asks where a block can go. Replacement asks which line leaves when the cache is full. Write policy asks when memory gets updated. Each question gets its own simulator, with only the controls that question needs.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#labs">Open the labs</a>
+          <a class="btn btn-ghost" href="#videos">Watch the demos</a>
+        </div>
+        <p class="hero-line">Three labs · eight replacement policies · four write pairings · no build step</p>
+      </div>
+
+      <div class="hero-panel" aria-hidden="true">
+        <div class="panel-head">
+          <span>Cache SRAM</span>
+          <span class="panel-badge">4 cache lines</span>
+        </div>
+        <div class="cache-lines">
+          <div class="cache-line">
+            <span class="line-id">L0</span><code>0x00</code><b>A</b><span class="line-meta">last use #5</span>
+          </div>
+          <div class="cache-line is-victim">
+            <span class="line-id">L1</span><code>0x04</code><b>B</b><span class="line-meta">victim</span>
+          </div>
+          <div class="cache-line">
+            <span class="line-id">L2</span><code>0x08</code><b>C</b><span class="line-meta">last use #3</span>
+          </div>
+          <div class="cache-line">
+            <span class="line-id">L3</span><code>0x0C</code><b>D</b><span class="line-meta">last use #4</span>
+          </div>
+        </div>
+        <div class="panel-foot">
+          <span>policy <b>LRU</b></span>
+          <span>dirty <b>0</b></span>
+        </div>
+        <div class="note note-a">Where can it go?</div>
+        <div class="note note-b">Who leaves?</div>
+        <div class="note note-c">When does DRAM change?</div>
+      </div>
+    </section>
+
+    <section class="section" id="labs" aria-labelledby="labsTitle">
+      <div class="section-head">
+        <h2 id="labsTitle">Separate questions, separate controls</h2>
+        <p class="section-lede">Placement is the only lab with mapping controls. The replacement lab keeps a fixed four-line cache, and the write policy lab keeps a fixed direct-mapped cache. Take them in order: placement, replacement, write policy.</p>
+      </div>
+
+      <div class="lab-list">
+        <a class="lab-row tone-green" href="placement/index.html">
+          <div class="lab-row-index"><span>01</span><small>Placement</small></div>
+          <div class="lab-row-copy">
+            <h3>Where can the block go?</h3>
+            <p>Switch between direct, set associative, and fully associative mapping. In set associative mode, compare 2-way and 4-way caches. The lab decodes the tag and index, then follows a miss from DRAM into its mapped line.</p>
+            <ul class="chips">
+              <li>Direct</li><li>Set associative</li><li>Fully associative</li><li>2-way / 4-way</li>
+            </ul>
+            <p class="lab-row-cta">Open placement lab <span aria-hidden="true">→</span></p>
+          </div>
+          <div class="lab-row-shot"><img src="placement/screenshot.png" alt="" loading="lazy"></div>
+        </a>
+
+        <a class="lab-row tone-cyan" href="replacement/index.html">
+          <div class="lab-row-index"><span>02</span><small>Replacement</small></div>
+          <div class="lab-row-copy">
+            <h3>Which line leaves?</h3>
+            <p>Fill four cache lines, then choose among FIFO, LRU, LFU, Random, MRU, Optimal, Pseudo-LRU, and ARC. A victim board shows the metadata behind each choice before the fill reaches the cache.</p>
+            <ul class="chips">
+              <li>8 policies</li><li>Victim board</li><li>Compare all</li><li>ARC extension</li>
+            </ul>
+            <p class="lab-row-cta">Open replacement lab <span aria-hidden="true">→</span></p>
+          </div>
+          <div class="lab-row-shot"><img src="replacement/screenshot.png" alt="" loading="lazy"></div>
+        </a>
+
+        <a class="lab-row tone-amber" href="write-policy/index.html">
+          <div class="lab-row-index"><span>03</span><small>Write policy</small></div>
+          <div class="lab-row-copy">
+            <h3>When does memory change?</h3>
+            <p>Pair one hit policy with one miss policy. Write-through and write-back settle the hit case. Write allocate and no-write allocate settle the miss case. Watch dirty bits, writebacks, write-around, and traffic counters react to the same trace.</p>
+            <ul class="chips">
+              <li>Write-through</li><li>Write-back</li><li>Write allocate</li><li>No-write allocate</li>
+            </ul>
+            <p class="lab-row-cta">Open write policy lab <span aria-hidden="true">→</span></p>
+          </div>
+          <div class="lab-row-shot"><img src="write-policy/screenshot.png" alt="" loading="lazy"></div>
+        </a>
+      </div>
+    </section>
+
+    <section class="section" id="videos" aria-labelledby="videosTitle">
+      <div class="section-head">
+        <h2 id="videosTitle">Watch a full run first</h2>
+        <p class="section-lede">Each demo runs at 0.5× with Fast forward off, so the phases stay readable. No audio.</p>
+      </div>
+
+      <div class="video-grid">
+        <article class="video-card tone-green">
+          <div class="video-head"><span>Placement</span><span class="video-time">0.5× · no audio</span></div>
+          <video controls preload="metadata" poster="placement/screenshot.png">
+            <source src="videos/placement-demo.mp4" type="video/mp4">
+            Your browser does not support MP4 video.
+          </video>
+          <p>Direct, set associative with 2-way and 4-way, and fully associative fills.</p>
+        </article>
+        <article class="video-card tone-cyan">
+          <div class="video-head"><span>Replacement</span><span class="video-time">0.5× · no audio</span></div>
+          <video controls preload="metadata" poster="replacement/screenshot.png">
+            <source src="videos/replacement-demo.mp4" type="video/mp4">
+            Your browser does not support MP4 video.
+          </video>
+          <p>LRU and MRU on the same trace, then the comparison table for all eight policies.</p>
+        </article>
+        <article class="video-card tone-amber">
+          <div class="video-head"><span>Write policy</span><span class="video-time">0.5× · no audio</span></div>
+          <video controls preload="metadata" poster="write-policy/screenshot.png">
+            <source src="videos/write-policy-demo.mp4" type="video/mp4">
+            Your browser does not support MP4 video.
+          </video>
+          <p>Write-back with write allocate, then write-through with no-write allocate.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section about" id="about" aria-labelledby="aboutTitle">
+      <div class="about-copy">
+        <h2 id="aboutTitle">Three labs, no external dependencies</h2>
+        <p>Each lab is a static page with its own cache model, test suite, and recorded demo. There is no build step, no package install, and no external data.</p>
+        <p>Placement owns mapping and associativity. The replacement lab fixes four lines so every policy can choose a different victim. The write policy lab fixes direct mapping so the hit and miss choices are the only variables.</p>
+        <div class="doc-links">
+          <a href="placement/README.md">Placement notes</a>
+          <a href="replacement/THEORY.md">Replacement theory</a>
+          <a href="write-policy/THEORY.md">Write policy theory</a>
+        </div>
+      </div>
+      <div class="about-side">
+        <p>59 model checks across three labs. No dependencies. No build step.</p>
+        <pre class="about-code"><code>npm test</code></pre>
+        <p class="about-hint">Run from the repo root.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>ACA course project · Cache memory labs</span>
+    <span>Placement · Replacement · Write policy</span>
+    <span><a href="README.md">README</a> · <a href="https://github.com/shahidhustles/aca-cache-labs" target="_blank" rel="noopener">GitHub</a></span>
+  </footer>
+</div>
+</body>
+</html>

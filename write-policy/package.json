@@ -1,0 +1,12 @@
+{
+  "name": "cache-write-policy-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A standalone cache write-policy simulator covering write-through, write-back, write allocate, and no-write allocate.",
+  "scripts": {
+    "test": "node tests/model.test.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

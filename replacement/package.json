@@ -1,0 +1,12 @@
+{
+  "name": "cache-replacement-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A standalone cache replacement policy lab for FIFO, LRU, LFU, Random, MRU, Optimal, Pseudo-LRU, and ARC.",
+  "scripts": {
+    "test": "node tests/model.test.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
