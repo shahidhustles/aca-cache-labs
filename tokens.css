@@ -1,0 +1,205 @@
+/* ACA Course Project · shared design tokens, themes, and theme toggle */
+:root {
+  color-scheme: dark;
+
+  /* surfaces */
+  --bg: #090d10;
+  --surface: #11181c;
+  --surface-2: #0d1316;
+  --surface-3: #162127;
+  --stage: #0b1013;
+  --node-a: #131c21;
+  --node-b: #0f161a;
+  --th-bg: #101a1f;
+  --pill-bg: #18242a;
+  --topbar: rgba(9, 13, 16, .92);
+  --video-bg: #000;
+
+  /* lines */
+  --line: #223038;
+  --line-soft: #1a252b;
+  --line-strong: #30424c;
+
+  /* text */
+  --ink: #e8f0eb;
+  --ink-2: #c6d3cc;
+  --muted: #8b9a93;
+  --dim: #7c8d85;
+
+  /* accents */
+  --accent: #c8f76d;
+  --accent-strong: #d7ff8c;
+  --accent-soft: rgba(200, 247, 109, .1);
+  --accent-line: rgba(200, 247, 109, .32);
+  --accent-line-strong: rgba(200, 247, 109, .55);
+  --accent-glow: rgba(200, 247, 109, .8);
+  --accent-ink: #0c1309;
+  --cyan: #69d7ff;
+  --cyan-soft: rgba(105, 215, 255, .1);
+  --cyan-line: rgba(105, 215, 255, .3);
+  --cyan-glow: rgba(105, 215, 255, .8);
+  --amber: #ffc46b;
+  --amber-soft: rgba(255, 196, 107, .11);
+  --amber-line: rgba(255, 196, 107, .25);
+  --amber-line-strong: rgba(255, 196, 107, .55);
+  --amber-glow: rgba(255, 196, 107, .7);
+  --amber-ink: #c9b997;
+  --red: #ff8585;
+  --red-soft: rgba(255, 133, 133, .11);
+  --red-line: rgba(255, 133, 133, .35);
+  --red-line-strong: rgba(255, 133, 133, .6);
+  --red-glow: rgba(255, 133, 133, .75);
+  --violet: #c9b2ff;
+  --violet-soft: rgba(201, 178, 255, .1);
+  --violet-line: rgba(201, 178, 255, .25);
+
+  /* washes, grids, and shadows */
+  --well: rgba(8, 13, 16, .35);
+  --well-2: rgba(8, 13, 16, .45);
+  --well-3: rgba(8, 13, 16, .6);
+  --row-hover: rgba(255, 255, 255, .018);
+  --grid: rgba(34, 48, 56, .3);
+  --stage-glow: rgba(105, 215, 255, .045);
+  --glow-a: rgba(200, 247, 109, .07);
+  --glow-b: rgba(105, 215, 255, .06);
+  --hairline: rgba(105, 215, 255, .08);
+  --selection: rgba(200, 247, 109, .24);
+  --backdrop: rgba(3, 6, 8, .76);
+  --shadow: 0 18px 40px rgba(0, 0, 0, .2);
+  --shadow-lg: 0 24px 80px rgba(0, 0, 0, .35);
+
+  /* schematic art */
+  --art-body: #172329;
+  --art-die: #10191e;
+  --art-stroke: #354951;
+  --art-stroke-soft: #26383f;
+  --art-trace: #3c525b;
+  --art-pin: #33454e;
+  --art-board: #162229;
+  --art-board-stroke: #33464f;
+  --art-chip: #0d171b;
+  --art-chip-stroke: #2b3d45;
+  --art-line: #3a4e57;
+  --art-line-dim: #2a3b43;
+  --art-bank-dim: #111b20;
+  --art-led-dim: #34474f;
+  --art-wire: #40545d;
+  --art-wire-label: #6f8178;
+  --art-gold: #7a6336;
+  --art-divider: #34444c;
+
+  /* type and shape */
+  --sans: 'Space Grotesk', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  --radius: 12px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f6f8f3;
+  --surface: #ffffff;
+  --surface-2: #f1f4ec;
+  --surface-3: #e6ece0;
+  --stage: #eef2e9;
+  --node-a: #ffffff;
+  --node-b: #f5f8f0;
+  --th-bg: #edf1e7;
+  --pill-bg: #e8ede2;
+  --topbar: rgba(246, 248, 243, .92);
+  --video-bg: #e7ece2;
+
+  --line: #d2dbcc;
+  --line-soft: #e2e8dc;
+  --line-strong: #b6c4b1;
+
+  --ink: #10170f;
+  --ink-2: #2f3a30;
+  --muted: #4e5c52;
+  --dim: #5e6c62;
+
+  --accent: #4a6f00;
+  --accent-strong: #3d5c00;
+  --accent-soft: rgba(74, 111, 0, .09);
+  --accent-line: rgba(74, 111, 0, .3);
+  --accent-line-strong: rgba(74, 111, 0, .5);
+  --accent-glow: rgba(74, 111, 0, .25);
+  --accent-ink: #ffffff;
+  --cyan: #0a6b8a;
+  --cyan-soft: rgba(10, 107, 138, .09);
+  --cyan-line: rgba(10, 107, 138, .3);
+  --cyan-glow: rgba(10, 107, 138, .25);
+  --amber: #8a5a00;
+  --amber-soft: rgba(138, 90, 0, .1);
+  --amber-line: rgba(138, 90, 0, .28);
+  --amber-line-strong: rgba(138, 90, 0, .5);
+  --amber-glow: rgba(138, 90, 0, .25);
+  --amber-ink: #6b4a10;
+  --red: #b02a24;
+  --red-soft: rgba(176, 42, 36, .09);
+  --red-line: rgba(176, 42, 36, .32);
+  --red-line-strong: rgba(176, 42, 36, .55);
+  --red-glow: rgba(176, 42, 36, .25);
+  --violet: #5b3fa8;
+  --violet-soft: rgba(91, 63, 168, .09);
+  --violet-line: rgba(91, 63, 168, .28);
+
+  --well: rgba(16, 23, 15, .035);
+  --well-2: rgba(16, 23, 15, .05);
+  --well-3: rgba(16, 23, 15, .06);
+  --row-hover: rgba(16, 23, 15, .03);
+  --grid: rgba(34, 60, 40, .1);
+  --stage-glow: rgba(10, 107, 138, .05);
+  --glow-a: rgba(74, 111, 0, .05);
+  --glow-b: rgba(10, 107, 138, .045);
+  --hairline: rgba(10, 107, 138, .12);
+  --selection: rgba(74, 111, 0, .18);
+  --backdrop: rgba(24, 34, 24, .38);
+  --shadow: 0 12px 28px rgba(23, 38, 20, .08);
+  --shadow-lg: 0 18px 48px rgba(23, 38, 20, .1);
+
+  --art-body: #e3ebdc;
+  --art-die: #d3dccd;
+  --art-stroke: #9fb09b;
+  --art-stroke-soft: #b8c7b4;
+  --art-trace: #93a48f;
+  --art-pin: #a9b9a5;
+  --art-board: #dfe8d8;
+  --art-board-stroke: #b1c0ac;
+  --art-chip: #eef3e9;
+  --art-chip-stroke: #b8c7b4;
+  --art-line: #93a48f;
+  --art-line-dim: #bccbb8;
+  --art-bank-dim: #e9efe3;
+  --art-led-dim: #b3c2ae;
+  --art-wire: #a7b7a3;
+  --art-wire-label: #5e6c60;
+  --art-gold: #b3985f;
+  --art-divider: #d3dccd;
+}
+
+/* Theme toggle, shared by the landing page and all three labs */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  transition: background .15s, border-color .15s, color .15s;
+}
+.theme-toggle:hover { color: var(--ink); border-color: var(--line-strong); background: var(--surface-3); }
+.theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-toggle svg { width: 15px; height: 15px; }
+.theme-icon--moon { display: none; }
+:root[data-theme="light"] .theme-icon--sun { display: none; }
+:root[data-theme="light"] .theme-icon--moon { display: block; }
+@media (max-width: 560px) {
+  .theme-toggle { width: 30px; height: 30px; }
+  .theme-toggle svg { width: 13px; height: 13px; }
+}

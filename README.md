@@ -59,6 +59,15 @@ All three were recorded at **0.5x** with Fast forward off. No audio.
 - Dirty bits, dirty writebacks, write-around, block fetches, and traffic counters.
 - An editable trace with reads, writes, addresses, and byte values.
 
+## Themes
+
+Every page ships a dark and a white theme. The toggle sits in the top bar next to the repo link on the landing page and at the end of the toolbar in each lab.
+
+- The first visit follows the operating system's `prefers-color-scheme`.
+- A choice made with the toggle is stored in `localStorage` under `aca-theme` and applies to all four pages.
+- `tokens.css` is the single source for every color on the site: one `:root` block for dark, one `:root[data-theme="light"]` block for white. The four stylesheets carry no literal colors, so a lab cannot drift from the landing page.
+- `theme.js` runs in `<head>`, so the page paints in the right theme with no flash.
+
 ## Run it
 
 No build step and no dependencies.
@@ -90,13 +99,16 @@ Two model choices are documented instead of hidden.
 aca-cache-labs/
   index.html          landing page
   styles.css
+  tokens.css          shared color tokens for the dark and white themes
+  theme.js            theme switch, applied before paint
+  favicon.svg
   placement/          placement lab and model tests
   replacement/        replacement lab, theory, and model tests
   write-policy/       write policy lab, theory, and model tests
   videos/             recorded walkthroughs
 ```
 
-Each lab is a standalone static app with its own `index.html`, `style.css`, `app.js`, `model.js`, and test suite.
+Each lab is a standalone static app with its own `index.html`, `style.css`, `app.js`, `model.js`, and test suite. Every page loads `tokens.css` (and, in the labs, `../tokens.css`) before its own stylesheet.
 
 ## Project
 
