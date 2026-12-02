@@ -17,6 +17,12 @@
     return query.matches ? 'light' : 'dark';
   }
 
+  // ?theme=light|dark wins once, so a page can be linked or captured in one theme.
+  function fromUrl() {
+    var match = /[?&]theme=(light|dark)(&|$)/.exec(window.location.search);
+    return match ? match[1] : null;
+  }
+
   function themeColor(theme) {
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'light' ? '#f6f8f3' : '#090d10');
@@ -37,7 +43,7 @@
     label(theme);
   }
 
-  apply(stored() || system());
+  apply(fromUrl() || stored() || system());
 
   document.addEventListener('DOMContentLoaded', function () {
     label(root.getAttribute('data-theme'));

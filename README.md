@@ -65,6 +65,7 @@ Every page ships a dark and a white theme. The toggle sits in the top bar next t
 
 - The first visit follows the operating system's `prefers-color-scheme`.
 - A choice made with the toggle is stored in `localStorage` under `aca-theme` and applies to all four pages.
+- `?theme=light` or `?theme=dark` on any page forces that theme once, which makes a themed link or screenshot reproducible.
 - `tokens.css` is the single source for every color on the site: one `:root` block for dark, one `:root[data-theme="light"]` block for white. The four stylesheets carry no literal colors, so a lab cannot drift from the landing page.
 - `theme.js` runs in `<head>`, so the page paints in the right theme with no flash.
 

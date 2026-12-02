@@ -203,3 +203,8 @@
   .theme-toggle { width: 30px; height: 30px; }
   .theme-toggle svg { width: 13px; height: 13px; }
 }
+/* Small screens stack the toolbar, so the toggle joins the brand row instead of landing on a row of its own. */
+@media (max-width: 620px) {
+  .topbar .brand { align-self: flex-start; }
+  .topbar .theme-toggle { position: absolute; top: 14px; right: 0; }
+}
