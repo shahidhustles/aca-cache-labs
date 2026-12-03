@@ -266,7 +266,7 @@ There is no universally best pairing. The answer depends on write locality, reus
 - **Byte-level writes:** a write updates one byte in the cache line. Write-through and write-around send that one byte to DRAM. Write-back eviction sends all four bytes of the line, including untouched bytes.
 - **Read misses:** always fetch and allocate. The write-miss policy applies only to writes.
 - **No end-of-trace flush:** dirty lines remain until eviction. Reset discards them.
-- **No timing model:** counters count read and write transactions and bytes; they do not model cycles, latency, bandwidth, write buffers, or coherence.
+- **No timing model:** counters count read and write transactions and bytes; they do not model cycles, latency, bandwidth, or coherence. One optional write-combining buffer is modelled in section 12; multiple buffers and their timing are not.
 - **Trace:** up to 24 accesses; addresses are 8-bit; write values are one hexadecimal byte.
 
 ## 11. Model decisions
@@ -276,3 +276,54 @@ There is no universally best pairing. The answer depends on write locality, reus
 3. **All four pairings.** The lab implements all four to make the 2 × 2 structure explicit, including the two cross-pairings.
 4. **Write granularity.** A write updates one byte in the cache and sends one byte through or around. A write-back eviction flushes the full 4-byte block.
 5. **Dirty bit under write-through.** The lab holds `D=0` for write-through because DRAM is current. The dirty bit is optional in a general cache line; this lab uses it only for write-back.
+6. **Write combining is off by default.** Turning it on changes only stores that would otherwise reach DRAM one byte at a time; with it off, every counter and every phase is exactly as before.
+7. **Reads consult the buffer.** A buffered byte is forwarded to a later read instead of forcing a flush. See section 12.2.
+
+## 12. Optional write combining
+
+The six counters treat every byte store to DRAM as its own transaction. Real processors often put a write-combining buffer in front of DRAM so that adjacent byte stores to one block leave as one transaction. The lab models that with the **Write combining** toggle, off by default.
+
+### 12.1 The buffer
+
+- **One entry, keyed by block.** The buffer holds one block's bytes, up to the 4-byte block size, because a block is already this cache's transfer unit.
+- **What is buffered.** Only stores that would otherwise go straight to DRAM: a write-through hit, the write-through byte after a write-allocate fill, and a no-write-allocate miss. A write-back hit changes only the cache line, and a dirty eviction is already a full-block transaction, so neither goes through the buffer.
+- **Drain rules.** An entry issues one memory write transaction when the block's four bytes are complete, when a store to a different block needs the entry, or at the end of the trace. A partial entry still issues one transaction; it carries only the bytes it holds.
+
+### 12.2 Read visibility
+
+A buffered byte has left the CPU but has not reached DRAM, so a later read must not see the stale DRAM byte. The lab makes **loads consult the buffer** rather than forcing a flush:
+
+- a read hit returns the cache line's byte, which write-through already updated;
+- a read miss fetches the block from DRAM, then patches the fetched data with any bytes the buffer still holds before the line is filled, and the fill step says how many bytes came from the buffer;
+- a no-write-allocate store leaves no valid line, so a later read of that block is a miss and is served by the patch above.
+
+Flushing on every read would also be correct, but it would remove most of the benefit: the point of the buffer is that DRAM writes are postponed, not that they happen earlier. Hardware snoops the buffer on the load path for the same reason.
+
+### 12.3 Counters
+
+The six existing counters keep their meanings. `memoryWrites` still counts DRAM write transactions, so four byte stores to one block become a single increment when combining is on. Two counters are added:
+
+- **Coalesced stores** (`coalescedStores`): stores absorbed into a buffered block.
+- **Buffer flushes** (`bufferFlushes`): transactions the buffer actually issued.
+
+`bytesWritten` counts the bytes those transactions carried, so a completed four-byte entry adds 4 and a partial drain adds only the bytes it holds. With combining off both new counters stay 0 and every other counter is unchanged.
+
+### 12.4 Worked example
+
+Write-through + no-write allocate, 4-byte blocks, direct-mapped, trace:
+
+```text
+W:0x00=AA
+W:0x01=BB
+W:0x02=CC
+W:0x03=DD
+```
+
+| Mode | Memory writes | Bytes written | Coalesced stores | Buffer flushes |
+| --- | ---: | ---: | ---: | ---: |
+| Combining off | 4 | 4 | 0 | 0 |
+| Combining on | 1 | 4 | 4 | 1 |
+
+Both modes leave DRAM holding `AA BB CC DD` at the end. The difference is the transaction count, not the bytes. The same four stores under write-back + write-allocate produce no DRAM writes in either mode, because the bytes stay in a dirty line.
+
+On x86 the hardware this stands in for is the write-combining (WC) memory type and non-temporal stores: both let a stream of adjacent stores merge before they reach memory.

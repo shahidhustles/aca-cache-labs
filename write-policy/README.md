@@ -9,6 +9,8 @@ Part of the **ACA Course Project: Cache Memory Labs**. A standalone browser lab 
 
 Those are two independent decisions, so there are **four pairings**, not three policies. The lab implements all four, shows the active pairing, and makes the dirty bit and memory traffic visible at every phase.
 
+It also has one optional mode: a **write-combining buffer** in front of DRAM, off by default. With it on, byte stores that would otherwise go straight to memory are collected per block and leave as one transaction. See [THEORY.md](THEORY.md) section 12.
+
 The cache is fixed: **4 lines, direct-mapped, 4-byte blocks, 8-bit addresses**. Placement is not a configurable topic in this lab; the placement lab owns mapping and associativity. See [THEORY.md](THEORY.md) for the model and scope.
 
 ## Run
@@ -64,6 +66,7 @@ The two write-through rows differ because the allocate version fills on the writ
 
 - **Write-hit policy** — choose **Write-through** or **Write-back**. The active pairing updates immediately and the run resets.
 - **Write-miss policy** — choose **Write allocate** or **No-write allocate**. The second is also called **write around**.
+- **Write combining** — an on/off toggle beside the active pairing. Off by default. When on, byte stores that would go straight to DRAM wait in a one-entry buffer keyed by block and drain as one transaction.
 - **Play / Pause / Replay** — runs the trace at the selected speed. The default is **0.5×**.
 - **Step** — advances exactly one phase. Pausing and stepping is the clearest way to read the state changes.
 - **Reset** — clears cache, counters, and log, and restores the baseline DRAM values.
@@ -93,10 +96,12 @@ Counters are cumulative from reset:
 
 - **Block fetches** — number of 4-byte block fills from DRAM.
 - **Memory reads** — DRAM read transactions. In this simple model every block fetch is one read.
-- **Memory writes** — DRAM write transactions. A write-through byte, a write-around byte, and a full dirty writeback each count as one transaction.
+- **Memory writes** — DRAM write transactions. A write-through byte, a write-around byte, and a full dirty writeback each count as one transaction. With write combining on, one buffered drain counts as one transaction however many bytes it carries.
 - **Dirty writebacks** — number of dirty lines evicted and written back as complete blocks.
 - **Bytes fetched** — total bytes read from DRAM.
-- **Bytes written** — total bytes written to DRAM, including dirty writebacks.
+- **Bytes written** — total bytes written to DRAM, including dirty writebacks and buffered drains.
+- **Coalesced stores** — stores absorbed into the write-combining buffer. Always 0 with the mode off.
+- **Buffer flushes** — transactions the write-combining buffer issued. Always 0 with the mode off.
 
 Dirty lines that remain at the end of the trace are **not** automatically flushed. This makes the difference between write-through and write-back visible: the final write-back state can contain a dirty cache copy while DRAM still holds the old bytes. Reset discards it.
 
@@ -118,6 +123,7 @@ tag     = floor(block / 4)
 - Write allocate fetches the block on a write miss first; then the write occurs in the line.
 - No-write allocate bypasses the cache and writes the byte to DRAM; no valid line is created.
 - Read misses always fetch and allocate. This is a lab decision; the write-miss policy applies only to writes.
+- Write combining, when on: a write-through hit, a write-through byte after an allocated miss, or a no-write-allocate miss joins a one-entry buffer instead of writing DRAM immediately. The entry drains when the block's four bytes are complete, when another block needs the entry, or at the end of the trace. Reads consult the buffer, so a buffered byte is visible before it reaches DRAM.
 
 The simulation is intentionally not a timing model. It counts transactions and bytes, not cycles, latency, bandwidth, write buffers, or coherence traffic.
 
@@ -127,7 +133,7 @@ The simulation is intentionally not a timing model. It counts transactions and b
 npm test
 ```
 
-The 17 Node test groups cover:
+The 22 Node test groups cover:
 
 - all four write-policy pairings over the default trace
 - write-through memory update on every write
@@ -140,6 +146,7 @@ The 17 Node test groups cover:
 - trace/byte/address parsing and invalid input
 - the no-flush-at-end rule
 - a shipped-UI contract check: no placement controls, 4 cache lines, direct-mapped labels
+- write combining: coalescing of adjacent bytes, the completion drain, the different-block drain, read-after-buffered-write visibility, and counters that match the old values with the mode off
 
 ## Files
 
@@ -147,11 +154,11 @@ The 17 Node test groups cover:
 - `style.css` — dark visual language, layout, tables, wires, responsive rules
 - `model.js` — pure write-policy/cache model, exported for Node
 - `app.js` — state, playback, phase visualization, wire animation, editing
-- `tests/model.test.cjs` — model regression tests
+- `tests/model.test.cjs` — 22 model regression test groups
 - `screenshot.png` — the main desktop view
 - `THEORY.md` — theory, four pairings, traffic, and consistency
 - `README.md` — this guide
 
 ## Limits and assumptions
 
-The lab uses a fixed direct-mapped 4-line cache and does not expose placement or replacement controls. It does not model cycle timing, write buffers, victim caches, multilevel caches, coherence, or end-of-run flushes. See [THEORY.md](THEORY.md) for open questions about read-miss policy and end-of-trace flushing.
+The lab uses a fixed direct-mapped 4-line cache and does not expose placement or replacement controls. It does not model cycle timing, multiple write buffers, victim caches, multilevel caches, coherence, or end-of-run flushes of dirty cache lines (the write-combining buffer does drain at the end of the trace). See [THEORY.md](THEORY.md) for the buffer rules and the open questions about read-miss policy and end-of-trace flushing.

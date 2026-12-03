@@ -49,7 +49,7 @@
           <a class="btn btn-primary" href="#labs">Open the labs</a>
           <a class="btn btn-ghost" href="#videos">Watch the demos</a>
         </div>
-        <p class="hero-line">Three labs · eight replacement policies · four write pairings · no build step</p>
+        <p class="hero-line">Three labs · ten replacement policies · four write pairings · no build step</p>
       </div>
 
       <div class="hero-panel" aria-hidden="true">
@@ -92,7 +92,7 @@
           <div class="lab-row-index"><span>01</span><small>Placement</small></div>
           <div class="lab-row-copy">
             <h3>Where can the block go?</h3>
-            <p>Switch between direct, set associative, and fully associative mapping. In set associative mode, compare 2-way and 4-way caches. The lab decodes the tag and index, then follows a miss from DRAM into its mapped line.</p>
+            <p>Switch between direct, set associative, and fully associative mapping. In set associative mode, compare 2-way and 4-way caches. The lab decodes the tag and index under either index function, then follows a miss from DRAM into its mapped line.</p>
             <ul class="chips">
               <li>Direct</li><li>Set associative</li><li>Fully associative</li><li>2-way / 4-way</li>
             </ul>
@@ -105,9 +105,9 @@
           <div class="lab-row-index"><span>02</span><small>Replacement</small></div>
           <div class="lab-row-copy">
             <h3>Which line leaves?</h3>
-            <p>Fill four cache lines, then choose among FIFO, LRU, LFU, Random, MRU, Optimal, Pseudo-LRU, and ARC. A victim board shows the metadata behind each choice before the fill reaches the cache.</p>
+            <p>Fill four cache lines, then choose among FIFO, LRU, LFU, Random, MRU, Optimal, Pseudo-LRU, ARC, SRRIP, and BRRIP. A victim board shows the metadata behind each choice before the fill reaches the cache.</p>
             <ul class="chips">
-              <li>8 policies</li><li>Victim board</li><li>Compare all</li><li>ARC extension</li>
+              <li>10 policies</li><li>Victim board</li><li>Compare all</li><li>ARC extension</li>
             </ul>
             <p class="lab-row-cta">Open replacement lab <span aria-hidden="true">→</span></p>
           </div>
@@ -118,7 +118,7 @@
           <div class="lab-row-index"><span>03</span><small>Write policy</small></div>
           <div class="lab-row-copy">
             <h3>When does memory change?</h3>
-            <p>Pair one hit policy with one miss policy. Write-through and write-back settle the hit case. Write allocate and no-write allocate settle the miss case. Watch dirty bits, writebacks, write-around, and traffic counters react to the same trace.</p>
+            <p>Pair one hit policy with one miss policy. Write-through and write-back settle the hit case. Write allocate and no-write allocate settle the miss case. Watch dirty bits, writebacks, write-around, and traffic counters react to the same trace, then turn on write combining to see four byte stores leave as one transaction.</p>
             <ul class="chips">
               <li>Write-through</li><li>Write-back</li><li>Write allocate</li><li>No-write allocate</li>
             </ul>
@@ -150,7 +150,7 @@
             <source src="videos/replacement-demo.mp4" type="video/mp4">
             Your browser does not support MP4 video.
           </video>
-          <p>LRU and MRU on the same trace, then the comparison table for all eight policies.</p>
+          <p>LRU and MRU on the same trace, then the comparison table for all ten policies.</p>
         </article>
         <article class="video-card tone-amber">
           <div class="video-head"><span>Write policy</span><span class="video-time">0.5× · no audio</span></div>
@@ -175,7 +175,7 @@
         </div>
       </div>
       <div class="about-side">
-        <p>59 model checks across three labs. No dependencies. No build step.</p>
+        <p>76 model checks across three labs. No dependencies. No build step.</p>
         <pre class="about-code"><code>npm test</code></pre>
         <p class="about-hint">Run from the repo root.</p>
       </div>

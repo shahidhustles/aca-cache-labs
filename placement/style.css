@@ -529,3 +529,5 @@ h1 {
 .segmented--ways { border-color: var(--line-strong); }
 .segmented--ways button { font-size: 10px; }
 .btn.is-on { background: var(--accent-soft); border-color: var(--accent-line-strong); color: var(--accent); }
+.segmented--index { border-color: var(--line-strong); }
+.segmented--index button { font-size: 10px; }

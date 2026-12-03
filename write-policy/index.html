@@ -102,6 +102,10 @@
         <div class="ap-head"><span>Active pairing</span><span class="ap-mix">2 hit × 2 miss</span></div>
         <strong id="activePairingName"><span id="activeHit">Write-back</span><i>+</i><span id="activeMiss">Write allocate</span></strong>
         <p id="activeDetail">Writes stay in cache and set dirty. A write miss fetches the block first; a dirty eviction writes the whole block back.</p>
+        <label class="wc-toggle" for="writeCombining">
+          <input type="checkbox" id="writeCombining">
+          <span>Write combining</span>
+        </label>
       </div>
     </section>
 
@@ -257,6 +261,8 @@
           <div class="counter" data-counter="dirtyWritebacks"><span>Dirty writebacks</span><strong id="ctrDirtyWritebacks">0</strong></div>
           <div class="counter" data-counter="bytesFetched"><span>Bytes fetched</span><strong id="ctrBytesFetched">0</strong></div>
           <div class="counter" data-counter="bytesWritten"><span>Bytes written</span><strong id="ctrBytesWritten">0</strong></div>
+          <div class="counter" data-counter="coalescedStores"><span>Coalesced stores</span><strong id="ctrCoalescedStores">0</strong></div>
+          <div class="counter" data-counter="bufferFlushes"><span>Buffer flushes</span><strong id="ctrBufferFlushes">0</strong></div>
         </div>
         <p class="traffic-note" id="trafficNote">Writes stay in cache and set dirty. A write miss fetches the block first; a dirty eviction writes the whole block back.</p>
       </article>

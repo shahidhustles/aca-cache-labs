@@ -339,6 +339,130 @@ test('block data is deterministic and block letters are stable', () => {
   assert.equal(M.blockLetter(26), 'A');
 });
 
+/* ------------------------------------------------------------------ */
+/* RRIP: SRRIP and BRRIP.                                             */
+/* ------------------------------------------------------------------ */
+
+test('SRRIP inserts every new block at the farthest interval', () => {
+  const result = M.simulate('srrip', addr([0, 1, 2, 3]));
+  assert.deepEqual(result.cache.lines.map((line) => line.rrpv), [3, 3, 3, 3]);
+  assert.equal(M.MAX_RRPV, 3);
+  assert.equal(M.isRrip('srrip'), true);
+  assert.equal(M.isRrip('lru'), false);
+  const filled = M.simulate('srrip', addr([0, 0, 1]));
+  assert.equal(filled.cache.lines.filter((line) => line.valid)[1].rrpv, 3, 'a free line still inserts at 3');
+});
+
+test('SRRIP drops a hit to the near interval', () => {
+  const result = M.simulate('srrip', addr([0, 1, 2, 3, 1, 1]));
+  const hit = result.cache.lines.find((line) => line.block === 1);
+  assert.equal(hit.rrpv, 0);
+  const repeat = M.simulate('srrip', addr([0, 0]));
+  assert.equal(repeat.cache.lines[0].rrpv, 0);
+  assert.match(result.events[4].decision.detail, /RRPV 0/);
+});
+
+test('SRRIP ages every line when no line is at the farthest interval', () => {
+  const trace = addr([0, 1, 2, 3, 0, 1, 2, 3, 4]);
+  const result = M.simulate('srrip', trace);
+  const event = result.events.at(-1);
+  assert.equal(event.needVictim, true);
+  assert.deepEqual(event.rrip.rrpvBefore, [0, 0, 0, 0]);
+  assert.deepEqual(event.rrip.rrpvAfter, [3, 3, 3, 3]);
+  assert.equal(event.rrip.increments, 3);
+  assert.equal(event.victim.way, 0);
+  assert.equal(event.victim.line.block, 0);
+  assert.match(event.decision.title, /SRRIP evicts line 0/);
+  assert.match(event.decision.detail, /aged one step at a time/);
+  assert.deepEqual(result.cache.lines.map((line) => line.rrpv), [3, 3, 3, 3]);
+});
+
+test('SRRIP keeps every RRPV at or below the maximum', () => {
+  const cache = M.createCache('srrip');
+  const plan = (values) => {
+    cache.lines.forEach((line, way) => {
+      line.valid = true;
+      line.rrpv = values[way];
+    });
+    return M.rripPlan(cache, cache.config, 0, M.MAX_RRPV);
+  };
+  assert.deepEqual([plan([3, 3, 3, 3]).increments, plan([3, 3, 3, 3]).victimWay], [0, 0]);
+  const near = plan([2, 2, 2, 2]);
+  assert.deepEqual([near.increments, near.victimWay, ...near.rrpvAfter], [1, 0, 3, 3, 3, 3]);
+
+  let state = M.createCache('srrip', { seed: 7 });
+  let rng = 7;
+  for (let i = 0; i < 240; i++) {
+    rng = (Math.imul(1664525, rng) + 1013904223) >>> 0;
+    state = M.access(state, (rng % 32) * 4, { future: [] }).cache;
+    for (const line of state.lines) {
+      if (!line.valid) continue;
+      assert.ok(Number.isInteger(line.rrpv) && line.rrpv >= 0 && line.rrpv <= M.MAX_RRPV, `rrpv ${line.rrpv}`);
+    }
+  }
+});
+
+test('BRRIP inserts from the seeded roll and replays deterministically', () => {
+  const trace = addr(Array.from({ length: 24 }, (_, i) => (i * 7 + 3) % 12));
+  const first = M.simulate('brrip', trace, { seed: M.DEFAULT_SEED });
+  const second = M.simulate('brrip', trace, { seed: M.DEFAULT_SEED });
+  assert.deepEqual(victimsOf(first), victimsOf(second));
+  assert.deepEqual(first.events.map((event) => event.insertRrpv), second.events.map((event) => event.insertRrpv));
+
+  for (const event of first.events) {
+    if (event.hit) continue;
+    assert.equal(event.insertRrpv, event.random.value < 1 / 32 ? M.MAX_RRPV : M.MAX_RRPV - 1, 'insert follows the roll');
+  }
+  let previous = null;
+  for (const event of first.events) {
+    if (event.random) {
+      if (previous != null) assert.equal(event.random.before, previous, 'the LCG advances once per miss');
+      previous = event.random.after;
+    }
+  }
+
+  const other = M.simulate('brrip', trace, { seed: 99 });
+  assert.notDeepEqual(victimsOf(other), victimsOf(first));
+
+  const insertValues = new Set();
+  for (let seed = 0; seed < 20; seed++) {
+    const result = M.simulate('brrip', trace, { seed });
+    result.events.forEach((event) => { if (!event.hit) insertValues.add(event.insertRrpv); });
+  }
+  assert.deepEqual([...insertValues].sort(), [2, 3], 'both insert intervals appear');
+});
+
+test('the eight classic policies are unchanged by the RRIP addition', () => {
+  assert.deepEqual(M.POLICIES, ['fifo', 'lru', 'lfu', 'random', 'mru', 'optimal', 'plru', 'arc']);
+  assert.deepEqual(M.RRIP_POLICIES, ['srrip', 'brrip']);
+  assert.deepEqual(M.ALL_POLICIES, [...M.POLICIES, 'srrip', 'brrip']);
+
+  const trace = addr([0, 1, 2, 3, 0, 4, 0, 1, 5, 2]);
+  const expected = {
+    fifo: [0, 1, 2, 3, 4],
+    lru: [1, 2, 3, 4],
+    lfu: [1, 2, 3, 4],
+    random: [0, 4, 2, 5],
+    mru: [0, 4, 1],
+    optimal: [3, 0],
+    plru: [2, 3, 0],
+    arc: [1, 2, 3, 0],
+  };
+  for (const policy of M.POLICIES) {
+    const result = M.simulate(policy, trace, { seed });
+    assert.deepEqual(victimsOf(result), expected[policy], `${policy} victim sequence`);
+    assert.equal(result.events.every((event) => event.insertRrpv == null), true, `${policy} has no RRPV`);
+    assert.equal(result.cache.lines.every((line) => line.rrpv == null), true, `${policy} lines carry no RRPV`);
+  }
+
+  assert.equal(M.comparePolicies(trace).length, 8, 'the default comparison stays the eight classic policies');
+  const all = M.comparePolicies(trace, { policies: M.ALL_POLICIES });
+  assert.deepEqual(all.map((entry) => entry.policy), M.ALL_POLICIES);
+  assert.deepEqual(all.slice(0, 8).map((entry) => entry.stats.hits), M.comparePolicies(trace).map((entry) => entry.stats.hits));
+  assert.equal(all[8].label, 'SRRIP');
+  assert.equal(all[9].label, 'BRRIP');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) {
   for (const failure of failures) {

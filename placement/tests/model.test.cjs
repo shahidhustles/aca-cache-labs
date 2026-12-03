@@ -166,4 +166,100 @@ check('invalid geometry is rejected', () => {
   assert.throws(() => M.decode(256, { mapping: 'direct', lines: 4, blockSize: 4, ways: 2 }));
 });
 
+check('modulo index keeps the current set and tag formula', () => {
+  const cases = [
+    [{ mapping: 'direct', lines: 4, blockSize: 4, ways: 2 }, 4],
+    [{ mapping: 'set', lines: 4, blockSize: 4, ways: 2 }, 2],
+    [{ mapping: 'set', lines: 8, blockSize: 4, ways: 4 }, 2],
+    [{ mapping: 'full', lines: 4, blockSize: 4, ways: 2 }, 1],
+  ];
+  for (const [config, sets] of cases) {
+    for (let block = 0; block < 24; block++) {
+      const d = M.decode(block * config.blockSize, config);
+      assert.equal(d.index, 'modulo');
+      assert.equal(d.set, block % sets);
+      assert.equal(d.tag, Math.floor(block / sets));
+    }
+  }
+  const explicit = M.decode(0x10, { mapping: 'direct', lines: 4, blockSize: 4, ways: 2, index: 'modulo' });
+  assert.deepEqual([explicit.set, explicit.tag], [0, 1]);
+});
+
+check('hashed index separates blocks that collide under modulo', () => {
+  const config = { mapping: 'direct', lines: 4, blockSize: 4, ways: 2, index: 'hashed' };
+  const sets = [0, 4, 8, 12].map((block) => M.decode(block * 4, config).set);
+  assert.deepEqual(sets, [0, 1, 2, 3]);
+  assert.equal(new Set(sets).size, 4);
+  for (const block of [0, 4, 8, 12]) {
+    assert.equal(M.decode(block * 4, { ...config, index: 'modulo' }).set, 0);
+  }
+});
+
+check('hashed index is deterministic and always in range', () => {
+  const configs = [
+    { mapping: 'direct', lines: 4, blockSize: 4, ways: 2, index: 'hashed' },
+    { mapping: 'set', lines: 8, blockSize: 4, ways: 2, index: 'hashed' },
+    { mapping: 'set', lines: 4, blockSize: 2, ways: 4, index: 'hashed' },
+    { mapping: 'full', lines: 8, blockSize: 4, ways: 2, index: 'hashed' },
+  ];
+  for (const config of configs) {
+    const sets = M.geometry(config).sets;
+    for (let address = 0; address < 256; address++) {
+      const first = M.decode(address, config).set;
+      assert.equal(first, M.decode(address, config).set);
+      assert.equal(Number.isInteger(first), true);
+      assert.ok(first >= 0 && first < sets);
+    }
+  }
+  assert.throws(() => M.geometry({ mapping: 'direct', lines: 4, blockSize: 4, ways: 2, index: 'xor' }));
+});
+
+check('fully associative hashed index still yields set 0', () => {
+  const config = { mapping: 'full', lines: 4, blockSize: 4, ways: 2, index: 'hashed' };
+  for (let block = 0; block < 24; block++) {
+    const d = M.decode(block * 4, config);
+    assert.equal(d.sets, 1);
+    assert.equal(d.set, 0);
+  }
+});
+
+check('hashed index makes the tag the whole block number', () => {
+  const direct = { mapping: 'direct', lines: 4, blockSize: 4, ways: 2, index: 'hashed' };
+  const set = { mapping: 'set', lines: 8, blockSize: 4, ways: 4, index: 'hashed' };
+  for (const config of [direct, set]) {
+    for (let block = 0; block < 24; block++) {
+      assert.equal(M.decode(block * 4, config).tag, block);
+    }
+  }
+  const b = M.bits(0x10, direct);
+  assert.equal(b.hashed, true);
+  assert.equal(b.tagBits, 6);
+  assert.equal(b.tagBin, '000100');
+  assert.equal(b.indexBin, '');
+  assert.equal(b.set, 1);
+});
+
+check('hashed index removes the direct-mapped conflict in the demo trace', () => {
+  const base = { mapping: 'direct', lines: 4, blockSize: 4, ways: 2 };
+  const trace = [0x00, 0x10, 0x08, 0x08, 0x18];
+  const run = (index) => {
+    const config = { ...base, index };
+    const cache = M.emptyCache(config);
+    const result = { hits: 0, misses: 0, evictions: 0 };
+    for (const address of trace) {
+      const d = M.decode(address, config);
+      const loc = M.locate(cache, config, d);
+      if (loc.hit) result.hits++;
+      else {
+        result.misses++;
+        if (loc.replacement) result.evictions++;
+        M.place(cache, config, d, 'AA BB CC DD');
+      }
+    }
+    return result;
+  };
+  assert.deepEqual(run('modulo'), { hits: 1, misses: 4, evictions: 2 });
+  assert.deepEqual(run('hashed'), { hits: 1, misses: 4, evictions: 0 });
+});
+
 console.log(`${checks} model test groups passed.`);

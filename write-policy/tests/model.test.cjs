@@ -444,4 +444,137 @@ check('shipped UI is fixed direct-mapped with no placement controls', () => {
   assert.match(html, /<th scope="col">Line<\/th><th scope="col">V<\/th><th scope="col">D<\/th><th scope="col">Tag<\/th><th scope="col">Block<\/th>/);
 });
 
+check('write combining coalesces adjacent bytes of one block', () => {
+  const result = M.runTrace({
+    config: config(),
+    hitPolicy: 'write-through',
+    missPolicy: 'no-write-allocate',
+    writeCombining: true,
+    trace: [
+      { op: 'W', address: 0x00, value: 0xaa },
+      { op: 'W', address: 0x01, value: 0xbb },
+      { op: 'W', address: 0x02, value: 0xcc },
+    ],
+    memory: flatMemory(),
+  });
+  const second = result.transactions[1];
+  assert.deepEqual(second.buffer, { block: 0, data: [0xaa, 0xbb, null, null] });
+  assert.equal(second.counters.coalescedStores, 2);
+  assert.equal(second.counters.memoryWrites, 0, 'nothing reaches DRAM until the entry drains');
+  assert.equal(second.counters.bytesWritten, 0);
+  assert.equal(second.memory[0], 0x00, 'DRAM still holds the old byte');
+  assert.deepEqual(kinds(second), ['lookup', 'buffer', 'complete']);
+
+  assert.equal(result.counters.coalescedStores, 3);
+  assert.equal(result.counters.bufferFlushes, 1, 'the end of the trace drains the entry');
+  assert.equal(result.counters.memoryWrites, 1);
+  assert.equal(result.counters.bytesWritten, 3);
+  assert.deepEqual(result.memory.slice(0, 4), [0xaa, 0xbb, 0xcc, 0x03]);
+  assert.equal(result.buffer, null);
+});
+
+check('a completed block issues one memory write transaction', () => {
+  const result = M.runTrace({
+    config: config(),
+    hitPolicy: 'write-through',
+    missPolicy: 'no-write-allocate',
+    writeCombining: true,
+    trace: [
+      { op: 'W', address: 0x00, value: 0xaa },
+      { op: 'W', address: 0x01, value: 0xbb },
+      { op: 'W', address: 0x02, value: 0xcc },
+      { op: 'W', address: 0x03, value: 0xdd },
+    ],
+    memory: flatMemory(),
+  });
+  assert.equal(result.counters.memoryWrites, 1);
+  assert.equal(result.counters.bytesWritten, 4);
+  assert.equal(result.counters.coalescedStores, 4);
+  assert.equal(result.counters.bufferFlushes, 1);
+  assert.deepEqual(result.memory.slice(0, 4), [0xaa, 0xbb, 0xcc, 0xdd]);
+  assert.deepEqual(kinds(result.transactions[3]), ['lookup', 'buffer', 'buffer-flush', 'complete']);
+  const flush = result.transactions[3].steps.find((step) => step.kind === 'buffer-flush');
+  assert.deepEqual(flush.data, [0xaa, 0xbb, 0xcc, 0xdd]);
+  assert.deepEqual(flush.range, { start: 0, length: 4 });
+});
+
+check('a store to another block flushes the buffer entry first', () => {
+  const result = M.runTrace({
+    config: config(),
+    hitPolicy: 'write-through',
+    missPolicy: 'no-write-allocate',
+    writeCombining: true,
+    trace: [
+      { op: 'W', address: 0x00, value: 0xaa },
+      { op: 'W', address: 0x04, value: 0xbb },
+      { op: 'W', address: 0x08, value: 0xcc },
+    ],
+    memory: flatMemory(),
+  });
+  const second = result.transactions[1];
+  assert.deepEqual(kinds(second), ['lookup', 'buffer-flush', 'buffer', 'complete']);
+  assert.equal(second.steps[1].data.length, 1, 'the old entry drains as one transaction');
+  assert.equal(second.steps[1].range.start, 0x00);
+  assert.deepEqual(second.buffer, { block: 1, data: [0xbb, null, null, null] });
+  assert.equal(second.memory[0], 0xaa);
+  assert.equal(second.memory[4], 0x04, 'the second block is still buffered');
+  assert.equal(result.counters.memoryWrites, 3, 'one transaction per block');
+  assert.equal(result.counters.bytesWritten, 3);
+  assert.equal(result.counters.bufferFlushes, 3);
+  assert.deepEqual(result.memory.slice(4, 8), [0xbb, 0x05, 0x06, 0x07]);
+  assert.equal(result.memory[8], 0xcc, 'the last entry drains at the end of the trace');
+});
+
+check('a buffered byte is visible to a later read', () => {
+  const result = M.runTrace({
+    config: config(),
+    hitPolicy: 'write-through',
+    missPolicy: 'no-write-allocate',
+    writeCombining: true,
+    trace: [
+      { op: 'W', address: 0x00, value: 0xaa },
+      { op: 'R', address: 0x00 },
+    ],
+    memory: flatMemory(),
+  });
+  const read = result.transactions[1];
+  const fetch = read.steps.find((step) => step.kind === 'fetch');
+  const fill = read.steps.find((step) => step.kind === 'fill');
+  assert.equal(fetch.data[0], 0x00, 'DRAM still returns the stale byte');
+  assert.equal(fill.data[0], 0xaa, 'the fill is patched from the buffer');
+  assert.match(fill.detail, /write-combining buffer/);
+  assert.equal(read.steps.find((step) => step.kind === 'read-return').value, 0xaa);
+  assert.equal(result.counters.coalescedStores, 1);
+  assert.equal(result.counters.memoryWrites, 1, 'only the end-of-trace flush reaches DRAM');
+  assert.equal(result.memory[0], 0xaa);
+});
+
+check('with write combining off the counters match today', () => {
+  const expected = {
+    'write-through|write-allocate': [4, 4, 5, 0, 16, 5],
+    'write-through|no-write-allocate': [3, 3, 5, 0, 12, 5],
+    'write-back|write-allocate': [4, 4, 1, 1, 16, 4],
+    'write-back|no-write-allocate': [3, 3, 5, 1, 12, 8],
+  };
+  const keys = ['blockFetches', 'memoryReads', 'memoryWrites', 'dirtyWritebacks', 'bytesFetched', 'bytesWritten'];
+  for (const hitPolicy of M.HIT_POLICIES) {
+    for (const missPolicy of M.MISS_POLICIES) {
+      const options = { config: config(), hitPolicy, missPolicy, trace: defaultTrace, memory: flatMemory() };
+      const off = M.runTrace({ ...options, writeCombining: false });
+      const unset = M.runTrace(options);
+      const pair = `${hitPolicy}|${missPolicy}`;
+      assert.deepEqual(keys.map((key) => off.counters[key]), expected[pair], pair);
+      assert.deepEqual(keys.map((key) => unset.counters[key]), expected[pair], `${pair} defaults to off`);
+      assert.equal(off.counters.coalescedStores, 0);
+      assert.equal(off.counters.bufferFlushes, 0);
+      assert.equal(off.buffer, null);
+      assert.equal(off.writeCombining, false);
+      assert.deepEqual(unset.counters, off.counters);
+      assert.deepEqual(unset.memory, off.memory);
+      assert.deepEqual(unset.cache, off.cache);
+      assert.deepEqual(unset.transactions.map(kinds), off.transactions.map(kinds));
+    }
+  }
+});
+
 console.log(`${checks} test groups passed.`);

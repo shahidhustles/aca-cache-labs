@@ -4,7 +4,7 @@
 
 Part of the **ACA Course Project: Cache Memory Labs**. A standalone browser lab for the replacement part of the cache story: **when the cache is full, who leaves?** The cache sits between the CPU and main memory. It is fixed at **four cache lines** with 4-byte blocks and 8-bit addresses. On a miss when all four lines are valid, the lab pauses for a separate **victim-selection phase** before anything is fetched or overwritten. The board shows every line's metadata, highlights the victim, and explains the decision in plain language.
 
-The lab covers FIFO, LRU, LFU, Random, MRU, Optimal (Belady), Pseudo-LRU, and ARC. ARC is labelled a **modern extension** because it is a newer hybrid policy, not one of the classic algorithms.
+The lab covers FIFO, LRU, LFU, Random, MRU, Optimal (Belady), Pseudo-LRU, and ARC, plus SRRIP and BRRIP. ARC is labelled a **modern extension** because it is a newer hybrid policy, not one of the classic algorithms. SRRIP and BRRIP are the two RRIP variants: they predict a re-reference interval in two bits per line instead of tracking recency, and they are documented here and in [THEORY.md](THEORY.md).
 
 No build step. Open `index.html`, or serve the folder with `python3 -m http.server 8000`.
 
@@ -37,12 +37,14 @@ Default comparison (seed `0x5EED1234`):
 | Optimal | 4 | D A F G |
 | PLRU | 3 | C D A E B |
 | ARC | 2 | B C D A B E |
+| SRRIP | 3 | B E B F G |
+| BRRIP | 2 | B C D E B F |
 
-The **Compare all 8** table runs every policy on the same trace and the fixed cache, with the same seed. Optimal receives the remaining trace as future knowledge; this is an offline benchmark and is visibly labelled as such.
+The **Compare all 10** table runs every policy on the same trace and the fixed cache, with the same seed. Optimal receives the remaining trace as future knowledge; this is an offline benchmark and is visibly labelled as such.
 
 ## Controls
 
-- **Policy strip:** FIFO, LRU, LFU, Random, MRU, Optimal, PLRU, ARC. Changing policy resets the trace so metadata and counters stay consistent.
+- **Policy strip:** FIFO, LRU, LFU, Random, MRU, Optimal, PLRU, ARC, SRRIP, BRRIP. Changing policy resets the trace so metadata and counters stay consistent.
 - **Play / Pause / Resume:** runs the request sequence. Each miss with a full cache pauses on **Victim selection** before the fetch.
 - **Step:** advances one phase. This is the best method to inspect a decision; one click moves from lookup to the victim board, then to the memory fetch, then the fill and return.
 - **Reset:** clears the cache, counters, and event log.
@@ -67,6 +69,8 @@ On a full-cache miss, the left-hand board shows one card per line:
 | Optimal | next future use, or `never` | farthest next use is `EVICT` |
 | PLRU | tree path (`LL`, `LR`, ...) | tree bits and 0-left/1-right walk are shown |
 | ARC | `T1`/`T2` list and last use | `p`, list sizes, and `B1`/`B2` ghosts are shown |
+| SRRIP | RRPV 0-3 | the first line at 3 is `EVICT`; the auxiliary strip shows the insert value and aging passes |
+| BRRIP | RRPV 0-3 | same scan, but insertion is drawn at 1/32 from the seeded LCG |
 
 The right-hand **Decision** panel states the exact rule, the tie-break, and a plain-language explanation of the current choice. The cache table has one row per line, with valid, dirty, tag, block, data, and the selected policy's metadata. Dirty is fixed at 0 in this replacement-only lab.
 
@@ -75,7 +79,7 @@ The right-hand **Decision** panel states the exact rule, the tie-break, and a pl
 - `model.js` is pure and has no DOM dependency. It exports the fixed cache description, address decoding, `createCache`, `probe`, `commit`, `access`, `simulate`, `comparePolicies`, and the policy metadata descriptors.
 - `probe()` performs lookup and victim selection **without mutating** the cache. `commit()` returns a new cache snapshot and applies the hit or the fill. This is what makes the separate victim phase possible.
 - Fixed: 4 cache lines, 4-byte blocks, 8-bit addresses. The only run settings are the request trace, the Random seed, and main-memory data.
-- FIFO: insertion tick; hits do not change it. LRU/MRU: last-use tick. LFU: count starts at 1 on fill, increments on hit, tie-break LRU. Random: 32-bit LCG `1664525 × seed + 1013904223`, one roll per eviction. Optimal: farthest next use, never = infinity, tie lowest line number. PLRU: three tree bits for four lines, 0 left / 1 right, flip the path on access. ARC: T1/T2 + B1/B2 + p sized for four lines, with the exact rule in THEORY.md.
+- FIFO: insertion tick; hits do not change it. LRU/MRU: last-use tick. LFU: count starts at 1 on fill, increments on hit, tie-break LRU. Random: 32-bit LCG `1664525 × seed + 1013904223`, one roll per eviction. Optimal: farthest next use, never = infinity, tie lowest line number. PLRU: three tree bits for four lines, 0 left / 1 right, flip the path on access. ARC: T1/T2 + B1/B2 + p sized for four lines, with the exact rule in THEORY.md. SRRIP: insert at RRPV 3, hit drops to 0, victim is the first line at 3 after aging every line by one if none is. BRRIP: the same rule, but the insert value is 3 with probability 1/32 and 2 otherwise, from the same seeded LCG.
 - The page stores a committed cache snapshot plus the current probe. The victim board renders the probe's pre-fill candidate metadata; the cache table renders the committed cache. That separation is deliberate: after the fill, the table shows the new block while the board still explains which line was selected and why.
 
 ## Verify
@@ -84,7 +88,7 @@ The right-hand **Decision** panel states the exact rule, the tie-break, and a pl
 npm test
 ```
 
-Twenty-six model checks cover:
+Thirty-two model checks cover:
 
 - all eight policies' known victim sequences on one trace;
 - FIFO vs LRU after a hit;
@@ -97,7 +101,10 @@ Twenty-six model checks cover:
 - ARC T1→T2 promotion, ghost-hit p adaptation, and resident/ghost invariants over long runs;
 - hit/miss accounting, hit/empty/victim decision phases;
 - immutable snapshots for `probe`, `access`, and `cloneCache`;
-- trace parsing and deterministic block data.
+- trace parsing and deterministic block data;
+- SRRIP insertion, hit demotion, the increment-all path, and the RRPV ceiling;
+- BRRIP insertion from the seeded roll and replay determinism;
+- the eight classic policies' victims, hits, and empty RRPV state.
 
 The page was checked in Chrome at **1440×900** and **390px**. The victim phase is captured in `screenshot.png`; the responsive layout stacks the CPU, cache, and memory cards and lets wide tables scroll inside their panels.
 
@@ -107,7 +114,7 @@ The page was checked in Chrome at **1440×900** and **390px**. The victim phase 
 - `style.css` — dark theme, responsive layout, table and victim-card styles
 - `model.js` — pure replacement model and policy metadata
 - `app.js` — simulation state machine, victim phase, play loop, wires, rendering
-- `tests/model.test.cjs` — 26 Node checks
+- `tests/model.test.cjs` — 32 Node checks
 - `THEORY.md` — exact rules, tie-breakers, ARC details, and model notes
 - `screenshot.png` — captured victim-selection view
 - `package.json` — `npm test`
@@ -119,6 +126,7 @@ The page was checked in Chrome at **1440×900** and **390px**. The victim phase 
 - Optimal is offline-only. The comparison is a hit-rate benchmark, not an implementable online policy.
 - ARC is a teaching adaptation sized for four lines, not a specific commercial implementation. See THEORY.md.
 - A three-line LRU example is documented in THEORY.md; the lab is fixed at four lines so a real victim is guaranteed.
+- DRRIP is not implemented: its set dueling needs at least two sets, and this cache is fixed at one set of four lines.
 
 ## Scope
 

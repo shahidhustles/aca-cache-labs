@@ -22,6 +22,8 @@ const META_HEADER = {
   optimal: 'Next use',
   plru: 'Tree path',
   arc: 'ARC list',
+  srrip: 'RRPV',
+  brrip: 'RRPV',
 };
 
 const PHASE_COPY = {
@@ -109,7 +111,7 @@ function schedule() {
 
 function updateCompare() {
   try {
-    state.compare = M.comparePolicies(state.requests, { seed: state.seed });
+    state.compare = M.comparePolicies(state.requests, { seed: state.seed, policies: M.ALL_POLICIES });
   } catch (error) {
     state.compare = [];
     toast(error.message);
@@ -278,7 +280,7 @@ function toggleFast() {
 }
 
 function selectPolicy(policy) {
-  if (!M.POLICIES.includes(policy)) return;
+  if (!M.ALL_POLICIES.includes(policy)) return;
   state.policy = policy;
   resetRun({ silent: true });
   toast(`${M.POLICY_INFO[policy].label} selected · trace reset`);
@@ -467,6 +469,8 @@ function metaCell(line, index) {
     }
     case 'plru': return M.pathLabel(index, state.config.lines);
     case 'arc': return `${line.arcList || '—'} · #${line.lastUsed}`;
+    case 'srrip': return `RRPV ${line.rrpv} of ${M.MAX_RRPV}`;
+    case 'brrip': return `RRPV ${line.rrpv} of ${M.MAX_RRPV}`;
     default: return `#${line.lastUsed}`;
   }
 }
@@ -617,6 +621,15 @@ function victimAux(probe, info) {
   } else if (state.policy === 'lfu') {
     chips.push('<span class="aux-chip">count includes the fill</span>');
     chips.push('<span class="aux-chip">tie → <b>oldest last use</b></span>');
+  } else if (M.isRrip(state.policy)) {
+    chips.push(`<span class="aux-chip">max RRPV <b>${M.MAX_RRPV}</b></span>`);
+    if (state.policy === 'brrip') {
+      const roll = probe && probe.random;
+      chips.push(`<span class="aux-chip ${roll ? 'amber' : ''}">insert roll <b>${roll ? `${roll.value.toFixed(6)} → ${probe.insertRrpv}` : '1/32 → 3'}</b></span>`);
+    } else {
+      chips.push(`<span class="aux-chip">insert <b>${M.MAX_RRPV}</b></span>`);
+    }
+    chips.push(`<span class="aux-chip ${probe && probe.rrip && probe.rrip.increments ? 'amber' : ''}">aged <b>${probe && probe.rrip ? probe.rrip.increments : 0}</b></span>`);
   } else {
     chips.push(policyOrderChips(probe));
     if (!probe) chips.push('<span class="aux-chip">waiting for a full cache</span>');
@@ -693,7 +706,7 @@ function renderLog() {
 function renderTheory() {
   const body = $('theoryBody');
   if (!body || body.dataset.built === '1') return;
-  body.innerHTML = M.POLICIES.map((policy) => {
+  body.innerHTML = M.ALL_POLICIES.map((policy) => {
     const info = M.POLICY_INFO[policy];
     return `<tr>
       <td>${esc(info.label)}<br><span class="hint">${esc(info.full)}</span></td>
@@ -907,7 +920,7 @@ function setMemoryData(index, value) {
 function applyUrlState() {
   const params = new URLSearchParams(window.location.search);
   const requestedPolicy = params.get('policy');
-  if (requestedPolicy && M.POLICIES.includes(requestedPolicy)) state.policy = requestedPolicy;
+  if (requestedPolicy && M.ALL_POLICIES.includes(requestedPolicy)) state.policy = requestedPolicy;
   if (params.get('state') === 'victim' && state.requests.length > 5) {
     const prefix = state.requests.slice(0, 5);
     const sim = M.simulate(state.policy, prefix, { seed: state.seed });

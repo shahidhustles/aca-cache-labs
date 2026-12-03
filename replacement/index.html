@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cache Replacement Lab · FIFO, LRU, LFU, Random, MRU, Optimal, PLRU, ARC</title>
+<title>Cache Replacement Lab · FIFO, LRU, LFU, Random, MRU, Optimal, PLRU, ARC, SRRIP, BRRIP</title>
 <meta name="description" content="An interactive cache replacement policy lab. Watch a full four-line cache choose a victim before the line is filled from main memory.">
 <meta name="theme-color" content="#090d10">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
@@ -90,8 +90,10 @@
         <button type="button" data-policy="optimal" aria-pressed="false">Optimal</button>
         <button type="button" data-policy="plru" aria-pressed="false">PLRU</button>
         <button type="button" data-policy="arc" aria-pressed="false">ARC <em>modern</em></button>
+        <button type="button" data-policy="srrip" aria-pressed="false">SRRIP</button>
+        <button type="button" data-policy="brrip" aria-pressed="false">BRRIP</button>
       </div>
-      <a class="compare-jump" href="#compare">Compare all 8 <span aria-hidden="true">↓</span></a>
+      <a class="compare-jump" href="#compare">Compare all 10 <span aria-hidden="true">↓</span></a>
     </section>
     <p class="policy-summary"><strong id="policyName">LRU</strong><span id="policySummary">Removes the block that has not been accessed for the longest time.</span><span class="policy-rule-inline" id="policyRuleInline">Victim = smallest last-use tick.</span></p>
 
@@ -248,7 +250,7 @@
       <article class="panel compare-panel" aria-labelledby="compareHeading">
         <div class="panel-head">
           <div>
-            <p class="panel-kicker">One trace · eight policies</p>
+            <p class="panel-kicker">One trace · ten policies</p>
             <h2 id="compareHeading">Same cache, same requests</h2>
           </div>
           <span class="mono" id="compareMeta">seed 0x5EED1234</span>
@@ -256,7 +258,7 @@
         <p class="compare-note">Optimal gets the rest of the trace as future knowledge and is an offline benchmark. Every other policy sees the same past only. Select a row to run that policy.</p>
         <div class="tablewrap tablewrap--compare">
           <table class="data-table compare-table">
-            <caption class="sr-only">Hit rates and victim sequences for all eight replacement policies on the current trace.</caption>
+            <caption class="sr-only">Hit rates and victim sequences for all ten replacement policies on the current trace.</caption>
             <thead><tr><th scope="col">Policy</th><th scope="col">Hits</th><th scope="col">Misses</th><th scope="col">Hit rate</th><th scope="col">Victim blocks</th><th scope="col"><span class="sr-only">Select</span></th></tr></thead>
             <tbody id="compareBody"></tbody>
           </table>
@@ -288,7 +290,7 @@
       </div>
       <div class="tablewrap tablewrap--theory">
         <table class="data-table theory-table">
-          <caption class="sr-only">Exact victim rules and tie-breakers for the eight replacement policies.</caption>
+          <caption class="sr-only">Exact victim rules and tie-breakers for the ten replacement policies.</caption>
           <thead><tr><th scope="col">Policy</th><th scope="col">Victim rule</th><th scope="col">Tie-break / detail</th><th scope="col">Metadata shown</th></tr></thead>
           <tbody id="theoryBody"></tbody>
         </table>

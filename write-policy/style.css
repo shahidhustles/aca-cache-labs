@@ -216,6 +216,19 @@ h1 {
 #activePairingName span:first-child { color: var(--accent); }
 #activePairingName span:last-child { color: var(--cyan); }
 #activeDetail { min-height: 28px; margin: 5px 0 0; font-size: 9px; line-height: 1.45; color: var(--muted); }
+.wc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font: 600 8px var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  cursor: pointer;
+}
+.wc-toggle:hover { color: var(--ink); }
+.wc-toggle input { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); }
 .pairing-caption {
   margin: 7px 0 8px;
   font: 9px/1.45 var(--mono);

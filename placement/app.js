@@ -2,7 +2,7 @@
 
 const M = window.CachePlacementModel;
 
-const DEMO_CONFIG = { mapping: 'direct', lines: 4, blockSize: 4, ways: 2 };
+const DEMO_CONFIG = { mapping: 'direct', lines: 4, blockSize: 4, ways: 2, index: 'modulo' };
 const DEMO_MEMORY = [
   [0x00, '1A 2B 3C 4D'],
   [0x04, '5E 6F 70 81'],
@@ -298,6 +298,15 @@ function renderAll() {
   requestAnimationFrame(drawWires);
 }
 
+function placementRule(g) {
+  const hashed = (state.config.index || 'modulo') === 'hashed' && g.mapping !== 'full';
+  if (!hashed) {
+    return g.mapping === 'direct' ? `line = block mod ${g.lines}` : g.mapping === 'set' ? `set = block mod ${g.sets} · ${g.ways} ways` : `any of ${g.lines} ways`;
+  }
+  const hash = `(block ^ (block >>> ${Math.log2(g.sets)})) & ${g.sets - 1}`;
+  return g.mapping === 'direct' ? `line = ${hash}` : `set = ${hash} · ${g.ways} ways`;
+}
+
 function phaseCopy() {
   const n = state.requests.length;
   const c = state.current;
@@ -411,9 +420,8 @@ function renderChrome() {
       ? `${g.lines} lines · fully associative`
       : `${g.lines} lines · ${g.sets} ${g.sets === 1 ? 'set' : 'sets'} · ${g.ways}-way`;
   $('cacheSetHeader').textContent = g.mapping === 'direct' ? 'Line' : 'Set';
-  const rule = g.mapping === 'direct' ? `line = block mod ${g.lines}` : g.mapping === 'set' ? `set = block mod ${g.sets} · ${g.ways} ways` : `any of ${g.lines} ways`;
   $('cacheHint').textContent = `${g.lines * g.blockSize} B cache / ${g.blockSize} B blocks = ${g.lines} lines · dirty 0`;
-  $('cacheRule').textContent = rule;
+  $('cacheRule').textContent = placementRule(g);
   const flow = { lookup: 'lookup', hitreturn: 'transfer', memrequest: 'transfer', fill: 'transfer', write: 'transfer', return: 'return' }[state.phase];
   document.querySelectorAll('[data-flow]').forEach((el) => el.classList.toggle('is-active', el.dataset.flow === flow));
 
@@ -512,7 +520,11 @@ function renderBits() {
     segs.push('<div class="bit-seg bit-tag bit-empty" style="flex:1"><b>TAG · 0</b><code>none</code></div>');
   }
   if (b.indexBits) {
-    segs.push(`<div class="bit-seg bit-index" style="flex:${b.indexBits}"><b>INDEX · ${b.indexBits}</b><code>${b.indexBin}</code></div>`);
+    if (b.hashed) {
+      segs.push(`<div class="bit-seg bit-index" style="flex:${b.indexBits}"><b>INDEX · HASHED</b><code>set ${b.set}</code></div>`);
+    } else {
+      segs.push(`<div class="bit-seg bit-index" style="flex:${b.indexBits}"><b>INDEX · ${b.indexBits}</b><code>${b.indexBin}</code></div>`);
+    }
   } else {
     segs.push('<div class="bit-seg bit-index bit-empty" style="flex:1"><b>INDEX · 0</b><code>none</code></div>');
   }
@@ -532,13 +544,20 @@ function renderFormulas() {
   }
   const preview = !state.current;
   const lines = [];
+  const hashed = d.index === 'hashed' && d.sets > 1;
+  const hash = `(${d.block} ^ (${d.block} >>> ${Math.log2(d.sets)})) & ${d.sets - 1}`;
+  const wholeTag = `<code><b>${d.tag}</b> (the whole block number)</code>`;
   lines.push(`<div class="calc-line"><span>Block</span><code>⌊${M.hex(address)} / ${d.blockSize}⌋ = <b>${d.block}</b></code></div>`);
   if (d.mapping === 'direct') {
-    lines.push(`<div class="calc-line"><span>Line</span><code>${d.block} mod ${d.lines} = <b>${d.set}</b></code></div>`);
-    lines.push(`<div class="calc-line"><span>Tag</span><code>⌊${d.block} / ${d.lines}⌋ = <b>${d.tag}</b></code></div>`);
+    lines.push(hashed
+      ? `<div class="calc-line"><span>Line</span><code>${hash} = <b>${d.set}</b></code></div>`
+      : `<div class="calc-line"><span>Line</span><code>${d.block} mod ${d.lines} = <b>${d.set}</b></code></div>`);
+    lines.push(`<div class="calc-line"><span>Tag</span>${hashed ? wholeTag : `<code>⌊${d.block} / ${d.lines}⌋ = <b>${d.tag}</b></code>`}</div>`);
   } else if (d.mapping === 'set') {
-    lines.push(`<div class="calc-line"><span>Set</span><code>${d.block} mod ${d.sets} = <b>${d.set}</b></code></div>`);
-    lines.push(`<div class="calc-line"><span>Tag</span><code>⌊${d.block} / ${d.sets}⌋ = <b>${d.tag}</b></code></div>`);
+    lines.push(hashed
+      ? `<div class="calc-line"><span>Set</span><code>${hash} = <b>${d.set}</b></code></div>`
+      : `<div class="calc-line"><span>Set</span><code>${d.block} mod ${d.sets} = <b>${d.set}</b></code></div>`);
+    lines.push(`<div class="calc-line"><span>Tag</span>${hashed ? wholeTag : `<code>⌊${d.block} / ${d.sets}⌋ = <b>${d.tag}</b></code>`}</div>`);
     lines.push(`<div class="calc-line"><span>Ways in set</span><code>${d.ways}</code></div>`);
   } else {
     lines.push(`<div class="calc-line"><span>Line</span><code>any of <b>${d.lines}</b> ways</code></div>`);
@@ -744,6 +763,14 @@ function syncMapping() {
   syncWays();
 }
 
+function syncIndex() {
+  document.querySelectorAll('[data-index]').forEach((btn) => {
+    const on = btn.dataset.index === (state.config.index || 'modulo');
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+}
+
 function setMapping(mapping) {
   if (!M.MAPPINGS.includes(mapping)) return;
   if (state.playing) pause();
@@ -760,6 +787,15 @@ function setWays(ways) {
   resetRun();
   syncWays();
   toast(`${ways}-way set associative. Run reset.`);
+}
+
+function setIndex(index) {
+  if (!M.INDEXES.includes(index)) return;
+  if (state.playing) pause();
+  state.config.index = index;
+  resetRun();
+  syncIndex();
+  toast(index === 'hashed' ? 'Hashed index. Run reset.' : 'Modulo index. Run reset.');
 }
 
 function reblock(memory, blockSize) {
@@ -780,6 +816,7 @@ function applySettings() {
       lines: Number($('cfgLines').value),
       blockSize: Number($('cfgBlock').value),
       ways: Number($('cfgWays').value),
+      index: state.config.index || 'modulo',
     };
     const g = M.geometry(config);
     if (g.blockSize !== Number($('cfgBlock').value)) throw new Error('Block size is invalid.');
@@ -790,6 +827,7 @@ function applySettings() {
     if (!state.memory.length) state.memory = reblock(freshMemory(), config.blockSize);
     resetRun();
     syncMapping();
+    syncIndex();
     $('cfgError').textContent = '';
     $('settingsDialog').close();
     toast('Demo applied. Run reset.');
@@ -815,6 +853,7 @@ function restoreDemo() {
   state.requests = [...DEMO_REQUESTS];
   resetRun();
   syncMapping();
+  syncIndex();
   $('settingsDialog').close();
   toast('Demo data restored.');
 }
@@ -899,6 +938,9 @@ document.querySelectorAll('[data-mapping]').forEach((btn) => {
 document.querySelectorAll('[data-ways]').forEach((btn) => {
   btn.addEventListener('click', () => setWays(Number(btn.dataset.ways)));
 });
+document.querySelectorAll('[data-index]').forEach((btn) => {
+  btn.addEventListener('click', () => setIndex(btn.dataset.index));
+});
 $('settingsBtn').addEventListener('click', openSettings);
 $('applySettings').addEventListener('click', applySettings);
 $('resetDemo').addEventListener('click', restoreDemo);
@@ -932,6 +974,7 @@ window.addEventListener('resize', () => requestAnimationFrame(drawWires));
 
 initState();
 syncMapping();
+syncIndex();
 renderAll();
 requestAnimationFrame(drawWires);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => requestAnimationFrame(drawWires));

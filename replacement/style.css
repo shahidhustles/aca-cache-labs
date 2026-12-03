@@ -133,7 +133,7 @@ h1 {
 .policybar-head { display: flex; flex-direction: column; min-width: 0; }
 .micro { display: block; font: 600 7px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
 .policybar-head strong { margin-top: 1px; font: 500 15px var(--sans); letter-spacing: -.01em; color: var(--accent); }
-.policy-tabs { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
+.policy-tabs { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; }
 .policy-tabs button {
   min-width: 0;
   height: 33px;

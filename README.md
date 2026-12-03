@@ -12,9 +12,9 @@ Open [index.html](index.html) locally to run the same site.
 
 | Lab | Question | Cache setup | Theory |
 | --- | --- | --- | --- |
-| [Placement](https://shahidhustles.github.io/aca-cache-labs/placement/) | Where can a block go? | Configurable: direct, set associative (2-way or 4-way), fully associative | [README](placement/README.md) |
-| [Replacement](https://shahidhustles.github.io/aca-cache-labs/replacement/) | Which line leaves? | Fixed: 4-line fully associative cache, 8 policies | [THEORY](replacement/THEORY.md) |
-| [Write policy](https://shahidhustles.github.io/aca-cache-labs/write-policy/) | When does memory change? | Fixed: 4-line direct-mapped cache, 4 hit/miss pairings | [THEORY](write-policy/THEORY.md) |
+| [Placement](https://shahidhustles.github.io/aca-cache-labs/placement/) | Where can a block go? | Configurable: direct, set associative (2-way or 4-way), fully associative; modulo or hashed index | [README](placement/README.md) |
+| [Replacement](https://shahidhustles.github.io/aca-cache-labs/replacement/) | Which line leaves? | Fixed: 4-line fully associative cache, 10 policies | [THEORY](replacement/THEORY.md) |
+| [Write policy](https://shahidhustles.github.io/aca-cache-labs/write-policy/) | When does memory change? | Fixed: 4-line direct-mapped cache, 4 hit/miss pairings, optional write combining | [THEORY](write-policy/THEORY.md) |
 
 ### Why the cache setups differ
 
@@ -43,6 +43,7 @@ All three were recorded at **0.5x** with Fast forward off. No audio.
 - Tag, index, offset, valid bit, and block data shown at each step.
 - CPU lookup first, then a memory fill on a miss.
 - Editable requests and main memory.
+- A second geometry choice: modulo or hashed set indexing, with the tag raised to the whole block number when the index is hashed.
 
 ### Replacement
 
@@ -50,6 +51,7 @@ All three were recorded at **0.5x** with Fast forward off. No audio.
 - A victim board that shows the metadata behind the choice before the fill.
 - A comparison table that runs all eight policies on the same trace.
 - ARC is labeled a modern extension because it is a newer hybrid policy, not one of the classic algorithms.
+- SRRIP and BRRIP, two RRIP variants that predict a re-reference interval in two bits per line, and a comparison table that runs all ten policies.
 
 ### Write policy
 
@@ -58,6 +60,21 @@ All three were recorded at **0.5x** with Fast forward off. No audio.
 - All four pairings: WT + WA, WT + NWA, WB + WA, WB + NWA.
 - Dirty bits, dirty writebacks, write-around, block fetches, and traffic counters.
 - An editable trace with reads, writes, addresses, and byte values.
+- An optional write-combining buffer that merges adjacent byte stores into one memory write transaction.
+
+## Beyond the syllabus
+
+Three extensions sit past the lecture material. Each is a small option in one lab, and each one exists to knock down a claim the simpler model invites.
+
+- **Hashed indexing** (placement) disproves the claim that the index must be a contiguous slice of the address: two blocks that always collided now separate, at the price of a tag that has to grow back to the whole block number.
+- **RRIP** (replacement) disproves the claim that recency is the only signal a victim rule can use: SRRIP and BRRIP keep the block that is actually in use while a scan streams through, where LRU evicts it.
+- **Write combining** (write policy) disproves the claim that a write-through byte store must cost one memory transaction: four adjacent bytes of one block leave as a single write.
+
+Where these come from:
+
+- Hashed indexing is the first step toward skewed associativity, where every way hashes differently: A. Seznec, "A case for two-way skewed-associative caches", ISCA 1993.
+- RRIP's adaptive form, DRRIP, needs set dueling and therefore at least two sets, so it is documented but not implemented: A. Jaleel, K. Theobald, S. Steely and J. Emer, "High Performance Cache Replacement Using Re-Reference Interval Prediction (RRIP)", ISCA 2010.
+- The buffer stands in for the x86 write-combining memory type and non-temporal stores.
 
 ## Themes
 
@@ -85,7 +102,7 @@ Then open <http://localhost:8080>. Opening `index.html` directly also works.
 npm test
 ```
 
-The suite runs 59 model checks: 16 for placement, 26 for replacement, and 17 for write policy. The write-policy suite also checks that the shipped UI contains no placement controls.
+The suite runs 76 model checks: 22 for placement, 32 for replacement, and 22 for write policy. The write-policy suite also checks that the shipped UI contains no placement controls.
 
 ## Model notes
 

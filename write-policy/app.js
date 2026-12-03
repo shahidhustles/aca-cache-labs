@@ -48,6 +48,8 @@ const TONE = {
   DATA: 'data',
   DONE: 'done',
   RUN: 'done',
+  WC: 'mem',
+  FLUSH: 'mem',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -64,6 +66,7 @@ let state = {
   baselineMemory: M.makeDefaultMemory(),
   hitPolicy: DEFAULT_HIT,
   missPolicy: DEFAULT_MISS,
+  writeCombining: false,
   live: null,
   tx: null,
   txId: 0,
@@ -92,6 +95,7 @@ function emptyLive() {
     memory: state.baselineMemory.slice(),
     counters: M.emptyCounters(),
     clock: 0,
+    buffer: null,
   };
 }
 
@@ -115,7 +119,10 @@ function beginAccess() {
   const access = state.trace[state.accessIndex];
   let tx;
   try {
-    tx = M.executeAccess(state.live, access, state.config, state.hitPolicy, state.missPolicy);
+    tx = M.executeAccess(state.live, access, state.config, state.hitPolicy, state.missPolicy, {
+      writeCombining: state.writeCombining,
+      last: state.accessIndex === state.trace.length - 1,
+    });
   } catch (error) {
     state.playing = false;
     updatePlayButton();
@@ -169,6 +176,7 @@ function advancePlayback() {
     memory: tx.memory.slice(),
     counters: { ...tx.counters },
     clock: tx.clock,
+    buffer: tx.buffer ? { block: tx.buffer.block, data: tx.buffer.data.slice() } : null,
   };
   state.tx = null;
   state.step = null;
@@ -368,7 +376,9 @@ function renderPolicyUI() {
   $('hitPolicyNote').textContent = HIT_NOTE[state.hitPolicy];
   $('missPolicyNote').textContent = MISS_NOTE[state.missPolicy];
   $('activeDetail').textContent = PAIR_DETAIL[`${state.hitPolicy}|${state.missPolicy}`];
-  $('trafficNote').textContent = TRAFFIC_NOTE[`${state.hitPolicy}|${state.missPolicy}`];
+  $('trafficNote').textContent = TRAFFIC_NOTE[`${state.hitPolicy}|${state.missPolicy}`] +
+    (state.writeCombining ? ' Write combining is on: byte stores to DRAM wait in a one-entry buffer, so one transaction can carry up to four bytes.' : '');
+  $('writeCombining').checked = state.writeCombining;
   $('trafficPair').textContent = `${shortHit(state.hitPolicy)} + ${shortMiss(state.missPolicy)}`;
   $('activePairing').setAttribute(
     'aria-label',
@@ -445,6 +455,8 @@ function renderChrome() {
     'write-around': 'bypassed',
     'read-hit': 'reading',
     'read-return': 'returning',
+    buffer: 'buffered',
+    'buffer-flush': 'flush',
     complete: 'done',
   };
   $('cpuBadge').textContent = badges[step.kind] || 'active';
@@ -500,6 +512,10 @@ function metaForStep(step) {
       return `Line ${step.lineIndex} is now valid and clean`;
     case 'write-around':
       return 'CPU → DRAM · cache bypassed, no fill';
+    case 'buffer':
+      return `Byte ${d.offset} held in the write-combining buffer`;
+    case 'buffer-flush':
+      return `Block ${d.block}: ${step.data ? step.data.length : 0} buffered bytes → DRAM, one transaction`;
     case 'read-hit':
       return `Byte ${d.offset} = ${M.hexByte(step.value)} from line ${step.lineIndex}`;
     case 'read-return':
@@ -554,6 +570,8 @@ function renderCache() {
       focus.classList.add('is-warn');
     } else if (step.kind === 'fetch' && step.lineIndex != null) {
       focus.textContent = `Fetching block ${step.decoded.block} into line ${step.lineIndex}`;
+    } else if (step.kind === 'buffer-flush' && step.data) {
+      focus.textContent = `Write-combining flush: ${step.data.length} B → DRAM`;
     } else if (step.kind === 'write-around') {
       focus.textContent = `${dirtyLines.length} dirty line${dirtyLines.length === 1 ? '' : 's'} · write bypassed cache`;
       if (dirtyLines.length) focus.classList.add('is-dirty');
@@ -583,8 +601,8 @@ function renderMemory() {
   const start = step && step.range ? step.range.start : null;
   const end = start == null ? null : start + step.range.length;
   const mode = step ? step.kind : null;
-  const rowMode = mode === 'writeback' ? 'is-writeback' : mode === 'fetch' ? 'is-fetch' : (mode === 'write-through' || mode === 'write-around') ? 'is-write' : '';
-  const inputMode = mode === 'writeback' ? 'is-wb' : mode === 'fetch' ? 'is-fetch' : (mode === 'write-through' || mode === 'write-around') ? 'is-active' : '';
+  const rowMode = mode === 'writeback' ? 'is-writeback' : mode === 'fetch' ? 'is-fetch' : (mode === 'write-through' || mode === 'write-around' || mode === 'buffer-flush') ? 'is-write' : '';
+  const inputMode = mode === 'writeback' ? 'is-wb' : mode === 'fetch' ? 'is-fetch' : (mode === 'write-through' || mode === 'write-around' || mode === 'buffer-flush') ? 'is-active' : '';
 
   memRows.forEach((row, rowIndex) => {
     row.classList.remove('is-fetch', 'is-writeback', 'is-write');
@@ -634,7 +652,7 @@ function renderMemory() {
 function renderCounters() {
   const view = viewState();
   const counters = view.counters;
-  const keys = ['blockFetches', 'memoryReads', 'memoryWrites', 'dirtyWritebacks', 'bytesFetched', 'bytesWritten'];
+  const keys = ['blockFetches', 'memoryReads', 'memoryWrites', 'dirtyWritebacks', 'bytesFetched', 'bytesWritten', 'coalescedStores', 'bufferFlushes'];
   const ids = {
     blockFetches: 'ctrBlockFetches',
     memoryReads: 'ctrMemoryReads',
@@ -642,6 +660,8 @@ function renderCounters() {
     dirtyWritebacks: 'ctrDirtyWritebacks',
     bytesFetched: 'ctrBytesFetched',
     bytesWritten: 'ctrBytesWritten',
+    coalescedStores: 'ctrCoalescedStores',
+    bufferFlushes: 'ctrBufferFlushes',
   };
   keys.forEach((key) => {
     const el = $(ids[key]);
@@ -728,8 +748,8 @@ function pathForStep(step) {
 
 function wireColor(step) {
   if (!step) return 'accent';
-  if (step.wire === 'lookup' || step.wire === 'fetch' || step.wire === 'read') return 'cyan';
-  if (step.wire === 'write-through') return 'amber';
+  if (step.wire === 'lookup' || step.wire === 'fetch' || step.wire === 'read' || step.wire === 'buffer') return 'cyan';
+  if (step.wire === 'write-through' || step.wire === 'buffer-flush') return 'amber';
   if (step.wire === 'writeback' || step.wire === 'bypass') return 'red';
   return 'accent';
 }
@@ -743,6 +763,8 @@ function wireLabel(step) {
     case 'fetch': return 'fetch 4 B';
     case 'read': return 'byte return';
     case 'bypass': return 'write around';
+    case 'buffer': return 'buffered';
+    case 'buffer-flush': return 'flush to DRAM';
     default: return '';
   }
 }
@@ -791,11 +813,13 @@ function animatePacket(step) {
   const color = wireColor(step);
   packet.classList.remove('is-cyan', 'is-amber', 'is-red');
   if (color !== 'accent') packet.classList.add(`is-${color}`);
-  label.textContent = step.wire === 'writeback' || step.wire === 'fetch'
-    ? '4B'
-    : step.value != null
-      ? M.hexByte(step.value)
-      : '';
+  label.textContent = step.wire === 'buffer-flush'
+    ? `${step.data ? step.data.length : 0}B`
+    : step.wire === 'writeback' || step.wire === 'fetch'
+      ? '4B'
+      : step.value != null
+        ? M.hexByte(step.value)
+        : '';
   packet.style.display = '';
   const token = ++packetToken;
   const speed = state.fast ? 4 : Number($('speed').value) || 1;
@@ -1009,6 +1033,12 @@ function bindEvents() {
     state.hitPolicy = policy;
     resetRun({ clearLog: true });
     toast(`Write-hit policy: ${M.HIT_LABEL[policy]}`);
+  });
+
+  $('writeCombining').addEventListener('change', (event) => {
+    state.writeCombining = event.target.checked;
+    resetRun({ clearLog: true });
+    toast(`Write combining ${state.writeCombining ? 'on' : 'off'}`);
   });
 
   $('missPolicySwitch').addEventListener('click', (event) => {

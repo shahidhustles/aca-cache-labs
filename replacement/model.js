@@ -7,6 +7,10 @@
   'use strict';
 
   const POLICIES = ['fifo', 'lru', 'lfu', 'random', 'mru', 'optimal', 'plru', 'arc'];
+  const RRIP_POLICIES = ['srrip', 'brrip'];
+  const ALL_POLICIES = [...POLICIES, ...RRIP_POLICIES];
+  const MAX_RRPV = 3;
+  const BRRIP_FAR_PROBABILITY = 1 / 32;
   const DEFAULT_SEED = 0x5eed1234;
 
   const POLICY_INFO = {
@@ -74,6 +78,22 @@
       tie: 'Within T1 or T2, the least recently used line goes first; a ghost hit adjusts p before the choice.',
       metadata: 'T1/T2 list and p',
     },
+    srrip: {
+      label: 'SRRIP',
+      full: 'Static Re-Reference Interval Prediction',
+      summary: 'Gives every line a predicted re-reference distance: a new block starts far away and a hit pulls it back to the near interval.',
+      rule: 'Victim = the first resident line with RRPV 3; if no line is at 3, increment every line by one (saturating at 3), then scan again.',
+      tie: `RRPV saturates at ${MAX_RRPV}. A new block enters at ${MAX_RRPV} and a hit drops the line to 0, so distance only shrinks.`,
+      metadata: 'RRPV',
+    },
+    brrip: {
+      label: 'BRRIP',
+      full: 'Bimodal Re-Reference Interval Prediction',
+      summary: 'Like SRRIP, but it usually inserts at a middle distance and rarely at the farthest one, so a streaming scan cannot fill the cache with far lines.',
+      rule: 'Victim = the first resident line with RRPV 3; if no line is at 3, increment every line by one (saturating at 3), then scan again.',
+      tie: `A new block enters at ${MAX_RRPV} with probability 1/32 and at ${MAX_RRPV - 1} otherwise, drawn from the seeded LCG. A hit drops the line to 0.`,
+      metadata: 'RRPV',
+    },
   };
 
   const hex = (n, width = 2) => '0x' + Number(n).toString(16).toUpperCase().padStart(width, '0');
@@ -130,12 +150,13 @@
       lastUsed: null,
       frequency: 0,
       arcList: null,
+      rrpv: null,
     };
   }
 
   function createCache(policy, options = {}) {
     const g = geometry();
-    if (!POLICIES.includes(policy)) throw new Error('Unknown replacement policy.');
+    if (!ALL_POLICIES.includes(policy)) throw new Error('Unknown replacement policy.');
     const seed = options.seed == null ? DEFAULT_SEED : Number(options.seed) >>> 0;
     return {
       config: g,
@@ -185,6 +206,30 @@
   function randomStep(rng) {
     const after = (Math.imul(1664525, rng) + 1013904223) >>> 0;
     return { before: rng >>> 0, after, value: after / 4294967296 };
+  }
+
+  const isRrip = (policy) => RRIP_POLICIES.includes(policy);
+
+  // RRIP keeps two bits per line. The scan takes the first line at the farthest
+  // interval; when no line is that far, every line ages by one and the scan
+  // repeats. Values saturate at MAX_RRPV, so the loop is bounded.
+  function rripPlan(cache, g, setIndex, insertRrpv) {
+    const start = setStart(g, setIndex);
+    const rrpvBefore = [];
+    for (let way = 0; way < g.ways; way++) {
+      const value = cache.lines[start + way].rrpv;
+      rrpvBefore.push(value == null ? 0 : value);
+    }
+    const rrpvAfter = rrpvBefore.slice();
+    let increments = 0;
+    let victimWay = rrpvAfter.indexOf(MAX_RRPV);
+    while (victimWay < 0 && increments < MAX_RRPV) {
+      for (let way = 0; way < g.ways; way++) rrpvAfter[way] = Math.min(MAX_RRPV, rrpvAfter[way] + 1);
+      increments += 1;
+      victimWay = rrpvAfter.indexOf(MAX_RRPV);
+    }
+    if (victimWay < 0) victimWay = 0;
+    return { victimWay, increments, insert: insertRrpv, rrpvBefore, rrpvAfter };
   }
 
   function pathBits(way, ways) {
@@ -338,6 +383,7 @@
       lastUsed: line.lastUsed,
       frequency: line.frequency,
       arcList: line.arcList,
+      rrpv: line.rrpv,
       path: pathLabel(way, g.ways),
     };
     if (!line.valid) {
@@ -362,6 +408,9 @@
         return { ...base, meta: { kind: 'plru', path: pathLabel(way, g.ways), pathBits: pathBits(way, g.ways), label: 'tree path', value: pathLabel(way, g.ways), display: `path ${pathLabel(way, g.ways)}` } };
       case 'arc':
         return { ...base, meta: { kind: 'arc', list: line.arcList, lastUsed: line.lastUsed, age: tick - line.lastUsed, label: 'ARC list', value: line.arcList || '—', display: `${line.arcList || '—'} · last #${line.lastUsed}` } };
+      case 'srrip':
+      case 'brrip':
+        return { ...base, meta: { kind: 'rrip', rrpv: line.rrpv, max: MAX_RRPV, label: 'RRPV', value: String(line.rrpv), display: `RRPV ${line.rrpv} of ${MAX_RRPV}` } };
       default:
         return { ...base, meta: { kind: 'plain', label: 'state', value: line.valid ? 'valid' : 'free', display: line.valid ? 'valid' : 'free' } };
     }
@@ -376,7 +425,7 @@
   }
 
   function buildDecision(context) {
-    const { policy, g, d, hit, way, victim, emptyWay, candidates, tick, future, arc } = context;
+    const { policy, g, d, hit, way, victim, emptyWay, candidates, tick, future, arc, rrip, insertRrpv } = context;
     const info = POLICY_INFO[policy];
     const base = { policy, rule: info.rule, tie: info.tie };
     if (hit) {
@@ -395,6 +444,12 @@
             ? 'ARC promotes this line from T1 (recent) to T2 (frequent).'
             : 'ARC keeps this line in T2 and refreshes its recency.';
           break;
+        case 'srrip':
+          update = `SRRIP drops this line to RRPV 0, the near interval, so it is now the last line a later victim scan would take.`;
+          break;
+        case 'brrip':
+          update = `BRRIP drops this line to RRPV 0 as well; only insertion is bimodal.`;
+          break;
         default: update = '';
       }
       return {
@@ -408,6 +463,8 @@
     if (emptyWay != null) {
       let insert = 'The new block gets a fresh insertion tick, last-use tick, and a frequency of 1.';
       if (policy === 'arc') insert = `ARC inserts the new block into ${arc.insertList}${arc.ghostHit ? ` after a ${arc.ghostHit} ghost hit` : ''}.`;
+      if (policy === 'srrip') insert = `The new block enters at RRPV ${MAX_RRPV}, the farthest interval; a later hit pulls it to 0.`;
+      if (policy === 'brrip') insert = `The new block enters at RRPV ${insertRrpv}, ${insertRrpv === MAX_RRPV ? 'the 1/32 roll came up short' : 'the usual entry value'}; a later hit pulls it to 0.`;
       return {
         ...base,
         kind: 'empty',
@@ -471,6 +528,25 @@
         detail = `Lists before the fill: ${before}. ${ghost}${why} Block ${line.block} (${line.letter}) is the LRU member of ${a.evictList}, so it leaves and the new block enters ${a.insertList}.`;
         break;
       }
+      case 'srrip':
+      case 'brrip': {
+        const r = rrip || { increments: 0, rrpvBefore: candidates.map((c) => c.rrpv), rrpvAfter: candidates.map((c) => c.rrpv) };
+        const transitions = candidates.map((c) => `${c.letter} ${r.rrpvBefore[c.way]}→${r.rrpvAfter[c.way]}`).join(', ');
+        const aged = r.increments === 0
+          ? `The first scan found a line already at RRPV ${MAX_RRPV}, so nothing aged. `
+          : `No line was at RRPV ${MAX_RRPV}. Every resident line aged one step at a time, ${r.increments} pass${r.increments === 1 ? '' : 'es'}, until one reached ${MAX_RRPV}: ${transitions}. `;
+        const why = `Block ${line.block} (${line.letter}) is the first line at RRPV ${MAX_RRPV}, the farthest re-reference interval, so it leaves. `;
+        const scale = `RRPV counts distance from the next reference: 0 is the near interval and ${MAX_RRPV} is the farthest. A hit drops a line to 0, so only blocks nobody touches drift out to ${MAX_RRPV}. `;
+        const mode = policy === 'brrip'
+          ? `BRRIP inserts at ${MAX_RRPV} with probability 1/32 and at ${MAX_RRPV - 1} otherwise; SRRIP always inserts at ${MAX_RRPV}. `
+          : '';
+        const rest = candidates
+          .filter((c) => c.valid && c.way !== v.way)
+          .map((c) => `block ${c.block}: ${r.rrpvBefore[c.way]} → ${r.rrpvAfter[c.way]}`)
+          .join(', ');
+        detail = `${aged}${why}${scale}${mode}Other lines after aging: ${rest}.`;
+        break;
+      }
       default:
         detail = `Block ${line.block} was selected by ${info.label}.`;
     }
@@ -509,6 +585,20 @@
     let random = null;
     let arc = null;
     let plruBits = null;
+    let rrip = null;
+    let insertRrpv = null;
+
+    // The insert interval is the only difference between SRRIP and BRRIP:
+    // SRRIP always inserts far, BRRIP draws it from the policy's LCG.
+    if (isRrip(policy) && hitWay < 0) {
+      if (policy === 'brrip') {
+        const r = randomStep(cache.rng);
+        insertRrpv = r.value < BRRIP_FAR_PROBABILITY ? MAX_RRPV : MAX_RRPV - 1;
+        random = r;
+      } else {
+        insertRrpv = MAX_RRPV;
+      }
+    }
 
     if (hitWay >= 0) {
       // No victim.
@@ -542,6 +632,15 @@
         const v = arc.victim;
         victim = { way: v.way, meta: candidates[v.way].meta, line: candidates[v.way] };
       }
+    } else if (isRrip(policy)) {
+      rrip = rripPlan(cache, g, d.set, insertRrpv);
+      // The board shows the value the rule actually compared, so an aged line
+      // reports its post-aging interval rather than its stored one.
+      candidates.forEach((c) => {
+        const value = rrip.rrpvAfter[c.way];
+        c.meta = { ...c.meta, rrpv: value, value: String(value), display: `RRPV ${value} of ${MAX_RRPV}` };
+      });
+      victim = { way: rrip.victimWay, meta: candidates[rrip.victimWay].meta, line: candidates[rrip.victimWay] };
     } else {
       let best = 0;
       const before = (way) => cache.lines[start + way];
@@ -585,6 +684,8 @@
       arc,
       random,
       plru: plruBits,
+      rrip,
+      insertRrpv,
     });
 
     return {
@@ -611,6 +712,8 @@
       random,
       arc,
       plru: plruBits,
+      rrip,
+      insertRrpv,
       future,
       needVictim: hitWay < 0 && emptyWay < 0,
     };
@@ -666,7 +769,7 @@
     const start = setStart(g, p.set);
     next.clock = p.clock;
     next.accessCount += 1;
-    if (p.policy === 'random' && p.random) next.rng = p.random.after;
+    if (p.random) next.rng = p.random.after;
 
     if (p.hit) {
       const line = next.lines[start + p.hitWay];
@@ -674,11 +777,22 @@
       line.frequency += 1;
       if (p.policy === 'plru') updatePlru(next.sets[p.set], p.hitWay, g.ways);
       if (p.policy === 'arc') line.arcList = 'T2';
+      if (isRrip(p.policy)) line.rrpv = 0;
       next.stats.hits += 1;
     } else {
       next.stats.misses += 1;
       if (p.victim) next.stats.evictions += 1;
       if (p.policy === 'arc') applyArcMiss(next, p);
+      // RRIP ages every resident line before the fill, so the new block starts
+      // from the aged state rather than from the pre-scan one.
+      if (p.rrip && p.rrip.increments) {
+        for (let way = 0; way < g.ways; way++) {
+          const resident = next.lines[start + way];
+          if (!resident.valid) continue;
+          const value = resident.rrpv == null ? 0 : resident.rrpv;
+          resident.rrpv = Math.min(MAX_RRPV, value + p.rrip.increments);
+        }
+      }
       const data = context.data != null ? String(context.data) : dataForBlock(p.block, g.blockSize);
       const old = next.lines[start + p.targetWay];
       const evicted = old.valid
@@ -694,6 +808,7 @@
         lastUsed: p.clock,
         frequency: 1,
         arcList: p.policy === 'arc' ? (p.arc ? p.arc.insertList : 'T1') : null,
+        rrpv: isRrip(p.policy) ? p.insertRrpv : null,
       };
       if (p.policy === 'plru') updatePlru(next.sets[p.set], p.targetWay, g.ways);
       if (p.policy === 'arc') trimArc(next.sets[p.set], next, g, p.set);
@@ -727,7 +842,8 @@
   }
 
   function comparePolicies(requests, options = {}) {
-    return POLICIES.map((policy) => {
+    const policies = Array.isArray(options.policies) ? options.policies : POLICIES;
+    return policies.map((policy) => {
       const result = simulate(policy, requests, options);
       return {
         policy,
@@ -769,6 +885,9 @@
 
   const api = {
     POLICIES,
+    RRIP_POLICIES,
+    ALL_POLICIES,
+    MAX_RRPV,
     POLICY_INFO,
     CACHE,
     DEFAULT_SEED,
@@ -792,6 +911,8 @@
     parseAddress,
     hex,
     randomStep,
+    isRrip,
+    rripPlan,
   };
 
   Object.assign(root, { CacheReplacementModel: api });

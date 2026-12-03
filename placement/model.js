@@ -3,13 +3,31 @@
   'use strict';
 
   const MAPPINGS = ['direct', 'set', 'full'];
+  const INDEXES = ['modulo', 'hashed'];
   const isPow2 = (n) => Number.isInteger(n) && n > 0 && (n & (n - 1)) === 0;
+
+  // The index function is a second, independent geometry choice. It has a
+  // default, so a config that never mentions it decodes exactly as before.
+  function indexOf(config) {
+    const index = config.index == null ? 'modulo' : config.index;
+    if (!INDEXES.includes(index)) throw new Error('Index function must be modulo or hashed.');
+    return index;
+  }
+
+  // modulo: set = block mod sets (a contiguous slice of the block number).
+  // hashed: fold the block number back on itself before masking, so nearby
+  // blocks that would share a set are spread out.
+  function setOf(block, sets, index) {
+    if (index === 'hashed') return (block ^ (block >>> Math.log2(sets))) & (sets - 1);
+    return block % sets;
+  }
 
   function geometry(config) {
     const lines = Number(config.lines);
     const blockSize = Number(config.blockSize);
     const mapping = config.mapping;
     if (!MAPPINGS.includes(mapping)) throw new Error('Choose direct, set associative, or fully associative mapping.');
+    indexOf(config);
     if (!isPow2(lines) || lines < 2 || lines > 64) throw new Error('Cache lines must be a power of two from 2 to 64.');
     if (!isPow2(blockSize) || blockSize < 2 || blockSize > 16) throw new Error('Block size must be a power of two from 2 to 16 bytes.');
     let ways = mapping === 'direct' ? 1 : mapping === 'full' ? lines : Math.min(Number(config.ways) || 2, lines);
@@ -22,11 +40,14 @@
   function decode(address, config) {
     const g = geometry(config);
     if (!Number.isInteger(address) || address < 0 || address > 255) throw new Error('Addresses are 8-bit: 0 to 255.');
+    const index = indexOf(config);
     const block = Math.floor(address / g.blockSize);
     const offset = address % g.blockSize;
-    const set = block % g.sets;
-    const tag = Math.floor(block / g.sets);
-    return { address, block, offset, set, tag, ...g };
+    const set = setOf(block, g.sets, index);
+    // A hashed index is not a field of the address, so the block number cannot
+    // be split. The tag becomes the whole block number instead.
+    const tag = index === 'hashed' ? block : Math.floor(block / g.sets);
+    return { address, block, offset, set, tag, index, ...g };
   }
 
   function bits(address, config) {
@@ -34,7 +55,8 @@
     const width = 8;
     const offsetBits = Math.log2(d.blockSize);
     const indexBits = Math.log2(d.sets);
-    const tagBits = width - offsetBits - indexBits;
+    const hashed = d.index === 'hashed';
+    const tagBits = hashed ? width - offsetBits : width - offsetBits - indexBits;
     if (tagBits < 0) throw new Error('This geometry has no tag bits left.');
     const bin = address.toString(2).padStart(width, '0');
     return {
@@ -43,8 +65,9 @@
       offsetBits,
       indexBits,
       tagBits,
+      hashed,
       tagBin: bin.slice(0, tagBits),
-      indexBin: indexBits ? bin.slice(tagBits, tagBits + indexBits) : '',
+      indexBin: hashed || !indexBits ? '' : bin.slice(tagBits, tagBits + indexBits),
       offsetBin: bin.slice(width - offsetBits),
     };
   }
@@ -140,7 +163,10 @@
 
   const api = {
     MAPPINGS,
+    INDEXES,
     geometry,
+    indexOf,
+    setOf,
     decode,
     bits,
     emptyCache,

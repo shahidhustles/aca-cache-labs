@@ -226,6 +226,8 @@
       dirtyWritebacks: 0,
       bytesFetched: 0,
       bytesWritten: 0,
+      coalescedStores: 0,
+      bufferFlushes: 0,
     };
   }
 
@@ -326,6 +328,8 @@
     'write-around': 'BYPASS',
     'read-hit': 'HIT',
     'read-return': 'DATA',
+    buffer: 'WC',
+    'buffer-flush': 'FLUSH',
     complete: 'DONE',
   };
 
@@ -340,12 +344,16 @@
     'write-around': 'WRITE AROUND',
     'read-hit': 'CACHE READ',
     'read-return': 'DATA RETURN',
+    buffer: 'WRITE BUFFER',
+    'buffer-flush': 'BUFFER FLUSH',
     complete: 'COMPLETE',
   };
 
-  function executeAccess(input, access, config, hitPolicy, missPolicy) {
+  function executeAccess(input, access, config, hitPolicy, missPolicy, options = {}) {
     const g = geometry(config);
     normalizePolicy(hitPolicy, missPolicy);
+    const writeCombining = !!options.writeCombining;
+    const lastOfTrace = !!options.last;
     if (!access || !OPS.includes(access.op)) throw new Error('An access must be a read (R) or a write (W).');
     addressByte(access.address);
     if (access.op === 'W' && (!Number.isInteger(access.value) || access.value < 0 || access.value > 255)) {
@@ -360,6 +368,9 @@
     const memory = input.memory.slice();
     const cache = cloneCache(input.cache);
     const counters = cloneCounters(beforeCounters);
+    let buffer = input.buffer && Array.isArray(input.buffer.data)
+      ? { block: input.buffer.block, data: input.buffer.data.slice() }
+      : null;
     let clock = Number.isFinite(input.clock) ? input.clock : 0;
     const d = decode(access.address, g);
     const loc = locate(cache, config, d);
@@ -430,7 +441,7 @@
       return data;
     }
 
-    function fillLine(data, block) {
+    function fillLine(data, block, forwarded = 0) {
       const line = cache[loc.lineIndex];
       line.valid = true;
       line.dirty = false;
@@ -438,13 +449,104 @@
       line.block = block;
       line.data = data.slice();
       line.lastUsed = ++clock;
-      addStep('fill', `Allocate line ${line.index}`, `Block ${block}, tag ${d.tag} and ${g.blockSize} bytes are now in line ${line.index}. V=1, D=0.`, {
+      const patch = forwarded
+        ? ` ${forwarded} of those bytes came from the write-combining buffer, because DRAM had not been updated yet.`
+        : '';
+      addStep('fill', `Allocate line ${line.index}`, `Block ${block}, tag ${d.tag} and ${g.blockSize} bytes are now in line ${line.index}. V=1, D=0.${patch}`, {
         lineIndex: line.index,
         data,
         nodes: ['cache'],
         tone: 'fill',
       });
       return line;
+    }
+
+    function bufferedCount(entry) {
+      return entry ? entry.data.filter((value) => value != null).length : 0;
+    }
+
+    // A buffered byte is visible to a later read: loads snoop the buffer, and a
+    // block fetched from DRAM is patched with any byte the buffer still holds.
+    function forwardBuffered(data, block) {
+      if (!buffer || buffer.block !== block) return { data, forwarded: 0 };
+      let forwarded = 0;
+      const merged = data.map((byte, offset) => {
+        if (buffer.data[offset] == null) return byte;
+        forwarded += 1;
+        return buffer.data[offset];
+      });
+      return { data: merged, forwarded };
+    }
+
+    function flushBuffer(reason) {
+      if (!buffer) return;
+      const entry = buffer;
+      buffer = null;
+      const start = entry.block * g.blockSize;
+      const offsets = [];
+      for (let i = 0; i < g.blockSize; i++) if (entry.data[i] != null) offsets.push(i);
+      if (!offsets.length) return;
+      const bytes = offsets.map((offset) => entry.data[offset]);
+      for (let i = 0; i < offsets.length; i++) memory[start + offsets[i]] = bytes[i];
+      counters.memoryWrites += 1;
+      counters.bufferFlushes += 1;
+      counters.bytesWritten += offsets.length;
+      const first = offsets[0];
+      const lastOffset = offsets[offsets.length - 1];
+      const where = offsets.length === 1 ? hex(start + first) : `${hex(start + first)}-${hex(start + lastOffset)}`;
+      addStep(
+        'buffer-flush',
+        `Write-combining flush · block ${entry.block}`,
+        `${reason} One memory write transaction carries ${offsets.length} byte${offsets.length === 1 ? '' : 's'} ${formatBytes(bytes)} at ${where}. The buffer is empty again.`,
+        {
+          lineIndex: null,
+          value: offsets.length === 1 ? bytes[0] : null,
+          data: bytes,
+          range: { start: start + first, length: lastOffset - first + 1 },
+          path: 'cache-memory',
+          direction: 'forward',
+          wire: 'buffer-flush',
+          nodes: ['cache', 'memory'],
+          tone: 'memory',
+        }
+      );
+    }
+
+    // The buffer holds one entry, keyed by block. A store for another block has
+    // to drain it first; a completed entry drains itself.
+    function bufferStore(block, offset, value, lineIndex, reason) {
+      if (buffer && buffer.block !== block) {
+        flushBuffer(`Block ${block} needs the buffer entry, so block ${buffer.block} drains first.`);
+      }
+      if (!buffer) buffer = { block, data: Array(g.blockSize).fill(null) };
+      buffer.data[offset] = value;
+      counters.coalescedStores += 1;
+      const held = bufferedCount(buffer);
+      addStep(
+        'buffer',
+        `Buffered byte ${offset} · block ${block}`,
+        `${reason} Block ${block} now holds ${held} of ${g.blockSize} bytes: ${formatBytes(buffer.data.filter((byte) => byte != null))}.`,
+        {
+          lineIndex,
+          activeOffset: offset,
+          value,
+          path: 'cpu-cache',
+          direction: 'forward',
+          wire: 'buffer',
+          nodes: ['cpu', 'cache'],
+          tone: 'buffer',
+        }
+      );
+      if (held === g.blockSize) flushBuffer(`Block ${block} holds all ${g.blockSize} bytes now.`);
+    }
+
+    function dramAfterStore(lineIndex) {
+      if (hitPolicy === 'write-back') return `DRAM still holds the old block until line ${lineIndex} is evicted.`;
+      if (!writeCombining) return 'Cache and DRAM agree.';
+      if (buffer && buffer.block === d.block) {
+        return `DRAM does not have this byte yet: the write-combining buffer holds ${bufferedCount(buffer)} of ${g.blockSize} bytes for block ${buffer.block}.`;
+      }
+      return `The write-combining buffer already issued its transaction for block ${d.block}.`;
     }
 
     function writeBackVictim(line) {
@@ -495,7 +597,7 @@
       if (loc.hit) {
         const line = cache[loc.lineIndex];
         line.lastUsed = ++clock;
-        const value = line.data[d.offset];
+        const value = forwardBuffered(line.data, line.block).data[d.offset];
         addStep('read-hit', `Read hit · line ${loc.lineIndex}`, `Byte ${d.offset} of block ${line.block} is ${hexByte(value)}. The line stays ${line.dirty ? 'dirty' : 'clean'}.`, {
           lineIndex: line.index,
           activeOffset: d.offset,
@@ -513,8 +615,9 @@
         });
       } else {
         if (loc.replacement && loc.victim.dirty) writeBackVictim(loc.victim);
-        const data = fetchBlock(d.block, loc.lineIndex, `Read miss in set ${d.set}.`);
-        const line = fillLine(data, d.block);
+        const fetched = fetchBlock(d.block, loc.lineIndex, `Read miss in set ${d.set}.`);
+        const merged = forwardBuffered(fetched, d.block);
+        const line = fillLine(merged.data, d.block, merged.forwarded);
         const value = line.data[d.offset];
         addStep('read-return', `Return byte ${d.offset}`, `${hexByte(value)} travels from line ${line.index} to the CPU. Read misses allocate a line regardless of the write-miss policy.`, {
           lineIndex: line.index,
@@ -533,6 +636,9 @@
           tone: 'complete',
         });
       }
+      if (lastOfTrace && writeCombining && buffer) {
+        flushBuffer('The trace ends here, so the last entry drains.');
+      }
       const tx = {
         access: accessCopy,
         decoded: d,
@@ -545,6 +651,8 @@
         clock,
         hitPolicy,
         missPolicy,
+        writeCombining,
+        buffer: buffer ? { block: buffer.block, data: buffer.data.slice() } : null,
       };
       return tx;
     }
@@ -574,6 +682,8 @@
           nodes: ['cache'],
           tone: 'dirty',
         });
+      } else if (writeCombining) {
+        bufferStore(d.block, d.offset, access.value, line.index, `Write-through would send ${hexByte(access.value)} to DRAM on its own, so it joins the buffer instead.`);
       } else {
         memory[d.address] = access.value;
         counters.memoryWrites++;
@@ -590,7 +700,7 @@
           tone: 'memory',
         });
       }
-      addStep('complete', `Write complete`, `${hex(d.address)} = ${hexByte(access.value)}. ${hitPolicy === 'write-back' ? `DRAM still holds the old block until line ${line.index} is evicted.` : 'Cache and DRAM agree.'}`, {
+      addStep('complete', `Write complete`, `${hex(d.address)} = ${hexByte(access.value)}. ${dramAfterStore(line.index)}`, {
         lineIndex: line.index,
         activeOffset: d.offset,
         value: access.value,
@@ -621,24 +731,36 @@
         }
       );
       if (hitPolicy === 'write-through') {
-        memory[d.address] = access.value;
-        counters.memoryWrites++;
-        counters.bytesWritten += 1;
-        addStep('write-through', `Write through to DRAM`, `Byte ${hex(d.address)} ← ${hexByte(access.value)} in memory. The newly filled line stays clean.`, {
-          lineIndex: line.index,
-          activeOffset: d.offset,
-          value: access.value,
-          range: { start: d.address, length: 1 },
-          path: 'cache-memory',
-          direction: 'forward',
-          wire: 'write-through',
-          nodes: ['cache', 'memory'],
-          tone: 'memory',
-        });
+        if (writeCombining) {
+          bufferStore(d.block, d.offset, access.value, line.index, `Write-through would send ${hexByte(access.value)} to DRAM on its own, so it joins the buffer instead.`);
+        } else {
+          memory[d.address] = access.value;
+          counters.memoryWrites++;
+          counters.bytesWritten += 1;
+          addStep('write-through', `Write through to DRAM`, `Byte ${hex(d.address)} ← ${hexByte(access.value)} in memory. The newly filled line stays clean.`, {
+            lineIndex: line.index,
+            activeOffset: d.offset,
+            value: access.value,
+            range: { start: d.address, length: 1 },
+            path: 'cache-memory',
+            direction: 'forward',
+            wire: 'write-through',
+            nodes: ['cache', 'memory'],
+            tone: 'memory',
+          });
+        }
       }
-      addStep('complete', `Write complete`, `${hex(d.address)} = ${hexByte(access.value)}. ${hitPolicy === 'write-back' ? 'The dirty line will flush on eviction.' : 'Cache and DRAM agree.'}`, {
+      addStep('complete', `Write complete`, `${hex(d.address)} = ${hexByte(access.value)}. ${hitPolicy === 'write-back' ? 'The dirty line will flush on eviction.' : dramAfterStore(line.index)}`, {
         lineIndex: line.index,
         activeOffset: d.offset,
+        value: access.value,
+        nodes: [],
+        tone: 'complete',
+      });
+    } else if (writeCombining) {
+      bufferStore(d.block, d.offset, access.value, null, `Write around would send ${hexByte(access.value)} to DRAM on its own, so it joins the buffer instead.`);
+      addStep('complete', `Write complete`, `${hex(d.address)} = ${hexByte(access.value)}. The cache still has no copy of block ${d.block}. ${dramAfterStore(null)}`, {
+        lineIndex: null,
         value: access.value,
         nodes: [],
         tone: 'complete',
@@ -670,6 +792,12 @@
       });
     }
 
+    // A buffer that is still holding bytes when the trace ends issues its
+    // transaction here, so the counters include the last drain.
+    if (lastOfTrace && writeCombining && buffer) {
+      flushBuffer('The trace ends here, so the last entry drains.');
+    }
+
     return {
       access: accessCopy,
       decoded: d,
@@ -682,6 +810,8 @@
       clock,
       hitPolicy,
       missPolicy,
+      writeCombining,
+      buffer: buffer ? { block: buffer.block, data: buffer.data.slice() } : null,
     };
   }
 
@@ -702,16 +832,21 @@
       memory,
       counters: emptyCounters(),
       clock: 0,
+      buffer: null,
     };
     const transactions = [];
-    for (const access of options.trace) {
-      const tx = executeAccess(state, access, config, hitPolicy, missPolicy);
+    for (let i = 0; i < options.trace.length; i++) {
+      const tx = executeAccess(state, options.trace[i], config, hitPolicy, missPolicy, {
+        writeCombining: options.writeCombining,
+        last: i === options.trace.length - 1,
+      });
       transactions.push(tx);
       state = {
         cache: tx.cache,
         memory: tx.memory,
         counters: tx.counters,
         clock: tx.clock,
+        buffer: tx.buffer,
       };
     }
     return {
@@ -719,10 +854,12 @@
       hitPolicy,
       missPolicy,
       pairing: pairingName(hitPolicy, missPolicy),
+      writeCombining: !!options.writeCombining,
       trace: options.trace.map((a) => ({ ...a })),
       memory: state.memory,
       cache: state.cache,
       counters: state.counters,
+      buffer: state.buffer,
       transactions,
     };
   }

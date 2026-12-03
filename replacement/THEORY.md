@@ -22,6 +22,8 @@ Replacement policies matter because a cache is smaller than main memory. When a 
 | Optimal (Belady) | Remove the block whose next use is farthest away. | Best possible hit rate. | Needs future knowledge; benchmark only. |
 | Pseudo-LRU (PLRU) | Approximate LRU with fewer bits. | Lower cost than true LRU. | Slightly less accurate than true LRU. |
 | ARC (Adaptive Replacement Cache) | Balance recency and frequency with resident and ghost lists. | Adapts to changing workloads. | More complex state and policy logic. |
+| SRRIP (Static RRIP) | Predict each line's re-reference interval in two bits. | A scan cannot flush the blocks that are actually reused. | Coarse: it cannot tell 4 accesses away from never. |
+| BRRIP (Bimodal RRIP) | Same, but rarely inserts at the farthest interval. | Keeps a cache of old lines able to admit new blocks. | Two insert points to reason about. |
 
 ARC is included as a **modern extension**. It is a newer hybrid policy, not one of the classic algorithms.
 
@@ -135,6 +137,32 @@ ARC (Adaptive Replacement Cache) combines LRU and LFU and adjusts between recenc
 
 This is a simplified adaptation, not a claim about a specific commercial ARC implementation. The lab labels it **modern extension** in the UI and theory table.
 
+### 3.10 SRRIP and BRRIP (RRIP, modern extensions)
+
+RRIP replaces the recency tick with a predicted **re-reference interval**. Each line carries `RRPV` in `0..3`: 0 means the line is expected back soon, 3 means it is the farthest from its next reference and therefore the first victim. `MAX_RRPV = 3`, so the state is two bits per line.
+
+- **Insert:** a new block enters at RRPV 3 under SRRIP. Under BRRIP it enters at 3 with probability 1/32 and at 2 otherwise, drawn from the lab's seeded LCG (`1664525 x seed + 1013904223`) with the same seed as Random.
+- **Hit:** RRPV becomes 0. Nothing else changes on a hit.
+- **Victim rule:** scan the four lines and take the first one at RRPV 3. If no line is at 3, increment every resident line by one, saturating at 3, then scan again.
+- **Tie-break:** the first line at RRPV 3 in line order. The aging loop is bounded: after three passes every line is at 3.
+- **State:** two bits per line. The eight classic policies carry no RRPV; the field stays empty for them and their victim boards are unchanged.
+
+Why this resists a scan: LRU evicts whatever was used longest ago, so a stream of blocks that are each used once pushes everything else out. RRIP gives the stream the farthest interval and gives a re-referenced block the near one, so the stream is what leaves. BRRIP's rare insertion at 3 stops a cache that is full of far lines from being unable to admit anything.
+
+The scan-resistance trace used to check this in the lab is `0x00, 0x00, 0x04, 0x08, 0x0C, 0x10, 0x14, 0x00, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x00` (blocks `A A B C D E F A G H I J K A`), which is one hot block repeated across a thirteen-block scan:
+
+| Policy | Hits | Victim blocks |
+| --- | --- | --- |
+| LRU | 1 | A B C D E F A G H |
+| SRRIP | 3 | B E F G H I J |
+| BRRIP | 3 | B C D E F G H |
+
+LRU evicts the hot block A twice during the scan. Both RRIP policies keep A and evict streaming blocks instead, so the third reference to A is a hit. This trace is documented here and is not the shipped default; the lab still opens on its original twelve-request trace.
+
+### 3.11 DRRIP is out of scope
+
+DRRIP chooses between SRRIP and BRRIP with **set dueling**: a few leader sets run one policy, a few others run the other, and the counter that decides the winner for the remaining follower sets is sampled from those leaders. Dueling needs at least two sets, and in practice several leaders per policy, to mean anything. This lab's cache is fixed at one set of four lines, so there is no second set to duel against and no place to put a leader. Implementing DRRIP here would mean inventing a set count the lab does not have, so the lab does not offer it. The rule it would need is in A. Jaleel, K. Theobald, S. Steely and J. Emer, "High Performance Cache Replacement Using Re-Reference Interval Prediction (RRIP)", ISCA 2010.
+
 ## 4. Default trace and what it demonstrates
 
 The fixed four-line run is:
@@ -156,8 +184,10 @@ It fills all four lines, includes hits, and forces several evictions. With the d
 | Optimal | 4 | D A F G |
 | PLRU | 3 | C D A E B |
 | ARC | 2 | B C D A B E |
+| SRRIP | 3 | B E B F G |
+| BRRIP | 2 | B C D E B F |
 
-The non-random counts match the model's test expectations; Random is shown for the lab's default seed `0x5EED1234`. The Node tests use a separate fixed seed so the policy regression sequence is easy to read. The first eviction is the clearest teaching moment: after `A B C D A`, FIFO evicts A, LRU and LFU evict B, MRU evicts A, Optimal evicts D, PLRU evicts C, and ARC evicts B. Random uses its seeded roll.
+The eight classic rows are unchanged by the RRIP addition; the two RRIP rows are computed by the same model with the same seed. The Node tests use a separate fixed seed so the policy regression sequence is easy to read. The first eviction is the clearest teaching moment: after `A B C D A`, FIFO evicts A, LRU and LFU evict B, MRU evicts A, Optimal evicts D, PLRU evicts C, and ARC evicts B. Random uses its seeded roll.
 
 A common three-line LRU example uses `A B C A D` and ends with `A C D`. This lab is fixed at four lines, so its default trace is an extension of that example, not a literal reproduction. The lab does not offer a three-line mode.
 
@@ -183,3 +213,6 @@ The victim board is a teaching visualization, not a reproduction of a standard d
 6. **ARC is a teaching version.** The lab's four-line ARC uses T1/T2/B1/B2/p and is not a specific commercial implementation.
 7. **The cache is fixed at four lines.** A three-line example is documented but not offered as a mode.
 8. **Placement is out of scope.** The lab has no placement controls and does not present placement as replacement.
+9. **`POLICIES` is the classic eight.** The model also exports `RRIP_POLICIES` and `ALL_POLICIES`. `comparePolicies` defaults to the eight so older callers keep their table, and the page passes `ALL_POLICIES` to show all ten.
+10. **RRPV is RRIP-only state.** The eight classic policies keep `rrpv = null`; adding the field does not change their victims, hits, or metadata.
+11. **DRRIP is not implemented.** Set dueling needs at least two sets; this cache has one. See 3.11.
